@@ -9,14 +9,14 @@ COPY frontend/ ./
 RUN npm run build
 
 # 2. Build the Spring Boot jar with the React app inside it.
-FROM eclipse-temurin:21-jdk AS api
+FROM eclipse-temurin:25-jdk AS api
 WORKDIR /api
 COPY backend/ ./
 COPY --from=web /web/dist/ src/main/resources/static/
 RUN chmod +x gradlew && ./gradlew bootJar --no-daemon -q
 
 # 3. Small runtime image.
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 WORKDIR /app
 COPY --from=api /api/build/libs/weekend-backend-*.jar app.jar
 # Defaults for a small server; the live site sets JAVA_OPTS in render.yaml.
