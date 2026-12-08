@@ -28,7 +28,7 @@ dependencies {
     implementation 'com.github.librepdf:openpdf:2.0.3'
     implementation 'org.flywaydb:flyway-database-postgresql'
     // Error reports to Sentry; off until SENTRY_DSN is set.
-    implementation 'io.sentry:sentry-spring-boot-starter-jakarta:8.65.1'
+    implementation 'io.sentry:sentry-spring-boot-starter-jakarta:8.67.0'
     runtimeOnly 'org.postgresql:postgresql'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
