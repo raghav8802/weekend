@@ -23,6 +23,7 @@ import { Icon, amenityIcon } from '../components/Icon'
 import { Scenery } from '../components/Photos'
 import { useSite } from '../site'
 import { addDays, inr, photo, prettyDate, rentLines, slotLabel, todayInIndia } from '../format'
+import { useTitle } from './InfoPages'
 
 const CALENDAR_DAYS = 120
 
@@ -35,6 +36,7 @@ export function PropertyPage() {
   const { slug = '' } = useParams()
   const [params] = useSearchParams()
   const [property, setProperty] = useState<PublicProperty | null>(null)
+  useTitle(property ? `${property.name}, ${property.area}` : '')
   const [blocked, setBlocked] = useState<Set<string>>(new Set())
   const [addons, setAddons] = useState<Addon[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)

@@ -64,6 +64,37 @@ function AccountButton() {
   )
 }
 
+declare global {
+  interface Window {
+    dataLayer?: unknown[]
+    gtag?: (...args: unknown[]) => void
+  }
+}
+
+/** Google Analytics 4, only when GA_MEASUREMENT_ID is set. Team and host pages are not tracked. */
+function useAnalytics(id: string | undefined, privatePage: boolean) {
+  const { pathname, search } = useLocation()
+  useEffect(() => {
+    if (!id || window.gtag) return
+    window.dataLayer = window.dataLayer || []
+    window.gtag = function gtag() {
+      // gtag expects the arguments object itself.
+      // eslint-disable-next-line prefer-rest-params
+      window.dataLayer!.push(arguments)
+    }
+    window.gtag('js', new Date())
+    window.gtag('config', id, { send_page_view: false, anonymize_ip: true })
+    const s = document.createElement('script')
+    s.async = true
+    s.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(id)}`
+    document.head.appendChild(s)
+  }, [id])
+  useEffect(() => {
+    if (!id || !window.gtag || privatePage) return
+    window.gtag('event', 'page_view', { page_path: pathname + search, page_location: window.location.href })
+  }, [id, pathname, search, privatePage])
+}
+
 export function Layout() {
   const { pathname } = useLocation()
   const { config } = useSite()
@@ -76,6 +107,7 @@ export function Layout() {
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [pathname])
+  useAnalytics(config?.services.gaMeasurementId, team || hostPage)
 
   return (
     <div className="app">
@@ -124,7 +156,8 @@ export function Layout() {
             <ul className="footer-links">
               <li><Link to="/">Find a farmhouse</Link></li>
               <li><Link to="/how-it-works">How booking works</Link></li>
-              <li><Link to="/how-it-works#cancellation">Cancellation policy</Link></li>
+              <li><Link to="/refund-policy">Cancellation and refunds</Link></li>
+              <li><Link to="/help">Help and support</Link></li>
               <li><Link to="/account">Your trips</Link></li>
             </ul>
           </div>
@@ -138,6 +171,14 @@ export function Layout() {
             </ul>
           </div>
           <div>
+            <h4>Company</h4>
+            <ul className="footer-links">
+              <li><Link to="/contact">Contact us</Link></li>
+              <li><Link to="/terms">Terms of use</Link></li>
+              <li><Link to="/privacy">Privacy policy</Link></li>
+            </ul>
+          </div>
+          <div>
             <h4>Booking safely</h4>
             <p className="muted">
               Pay on {config?.brandName ?? 'Weekend'} to get the booking guarantee. If you deal with a host directly, visit or video-call the farmhouse before paying any advance.
@@ -145,7 +186,7 @@ export function Layout() {
           </div>
         </div>
         <div className="container footer-base muted">
-          © {YEAR} weekend · 0% commission on bookings
+          © {YEAR} {config?.business.companyName ?? config?.brandName ?? 'Weekend'} · 0% commission on rent
         </div>
       </footer>
       <MobileNav staff={staff} />
@@ -177,7 +218,7 @@ function MobileNav({ staff }: { staff: boolean }) {
         <Icon name="home" size={22} />
         <span>Host</span>
       </NavLink>
-      <NavLink to="/how-it-works">
+      <NavLink to="/help">
         <Icon name="shield" size={22} />
         <span>Help</span>
       </NavLink>

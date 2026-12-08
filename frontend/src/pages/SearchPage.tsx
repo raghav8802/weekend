@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { getAreas, searchProperties, type PublicProperty, type SearchFilter, type SearchSort } from '../api'
 import { Icon, type IconName } from '../components/Icon'
 import { PropertyCard } from '../components/PropertyCard'
-import { todayInIndia } from '../format'
+import { areaSlug, todayInIndia } from '../format'
+import { useTitle } from './InfoPages'
 
 type Filter = 'all' | 'pool' | 'dayuse' | 'overnight' | 'big' | 'events'
 
@@ -32,7 +33,13 @@ export function SearchPage() {
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const area = params.get('area') ?? ''
+  const { areaSlug: slugParam } = useParams()
+  const navigate = useNavigate()
+  // Area pages (/farmhouses-in/sohna-road) pick the area from the address once the area list is in.
+  const areaFromPath = slugParam ? areas.find((a) => areaSlug(a) === slugParam) : undefined
+  const waitingForArea = !!slugParam && areaFromPath === undefined && areas.length === 0
+  const area = areaFromPath ?? params.get('area') ?? ''
+  useTitle(area ? `Farmhouses in ${area}` : '')
   const date = params.get('date') ?? ''
   const guests = params.get('guests') ?? ''
   const nights = params.get('nights') ?? '1'
@@ -54,6 +61,7 @@ export function SearchPage() {
   }
 
   useEffect(() => {
+    if (waitingForArea) return
     let current = true
     setResults(null)
     setPage(1)
@@ -70,7 +78,7 @@ export function SearchPage() {
     return () => {
       current = false
     }
-  }, [area, date, guests, nights, apiFilter, sort])
+  }, [area, date, guests, nights, apiFilter, sort, waitingForArea])
 
   async function loadMore() {
     setLoadingMore(true)
@@ -108,7 +116,17 @@ export function SearchPage() {
     }
     if (filter !== 'all') next.set('filter', filter)
     if (sort !== 'RECOMMENDED') next.set('sort', sort)
-    setParams(next)
+    const picked = next.get('area')
+    if (picked) {
+      next.delete('area')
+      const q = next.toString()
+      navigate(`/farmhouses-in/${areaSlug(picked)}${q ? `?${q}` : ''}`)
+    } else if (slugParam) {
+      const q = next.toString()
+      navigate(`/${q ? `?${q}` : ''}`)
+    } else {
+      setParams(next)
+    }
   }
 
   function pickFilter(id: Filter) {
@@ -127,10 +145,14 @@ export function SearchPage() {
     <>
       <section className="hero">
         <div className="container">
-          <h1>
-            Farmhouses near Delhi,
-            <br /> for every celebration
-          </h1>
+          {area && slugParam ? (
+            <h1>Farmhouses in {area}</h1>
+          ) : (
+            <h1>
+              Farmhouses near Delhi,
+              <br /> for every celebration
+            </h1>
+          )}
           <p className="hero-sub">Day-outs, birthdays, New Year and weekend stays. Book with a money-back guarantee, or talk to the host directly.</p>
 
           <form className="searchbar" onSubmit={onSubmit}>
@@ -248,6 +270,17 @@ export function SearchPage() {
           </>
         )}
       </section>
+
+      {areas.length > 0 && (
+        <section className="container area-links">
+          <h2>Farmhouses by area</h2>
+          <div className="chips">
+            {areas.map((a) => (
+              <Link key={a} className={`chip ${a === area ? 'active' : ''}`} to={`/farmhouses-in/${areaSlug(a)}`}>{a}</Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="container trust">
         <div>

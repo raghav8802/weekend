@@ -2,8 +2,10 @@ import { Link } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import { useSite } from '../site'
 import { inr } from '../format'
+import { useTitle } from './InfoPages'
 
 export function HowItWorksPage() {
+  useTitle('How booking works')
   const { config } = useSite()
   const pr = config?.pricing
   return (

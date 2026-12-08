@@ -72,3 +72,8 @@ export function photo(url: string, width: number): string {
   if (!url.includes('res.cloudinary.com') || !url.includes(marker)) return url
   return url.replace(marker, `${marker}f_auto,q_auto,c_limit,w_${width}/`)
 }
+
+/** "Sohna Road" becomes "sohna-road", the same rule the server uses for area pages. */
+export function areaSlug(area: string): string {
+  return area.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')
+}

@@ -17,11 +17,13 @@ import { InvoiceList } from '../components/Invoices'
 import { Scenery } from '../components/Photos'
 import { useSite } from '../site'
 import { inr, prettyDate, prettyDateTime, slotLabel, photo } from '../format'
+import { useTitle } from './InfoPages'
 
 type Tab = 'trips' | 'contacts' | 'profile'
 
 /** The guest's own page: protected bookings, hosts they contacted, contact credits and profile. */
 export function AccountPage() {
+  useTitle('Your account')
   const { me, ready, ensureLogin, logout, logoutEverywhere, refreshMe, pay } = useSite()
   const navigate = useNavigate()
   const [tab, setTab] = useState<Tab>('trips')

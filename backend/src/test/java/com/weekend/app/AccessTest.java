@@ -147,4 +147,25 @@ class AccessTest extends IntegrationTestBase {
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
                         .string("X-Frame-Options", "DENY"));
     }
+
+    @Test
+    void linkPreviewsSitemapAndRobots() throws Exception {
+        JsonNode p = goLive(createProperty("Green Valley", "Sohna Road", 40));
+        String slug = p.get("slug").asText();
+        String html = mvc.perform(get("/farmhouse/" + slug)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("<title>Green Valley, Sohna Road · Weekend</title>")
+                .contains("property=\"og:title\" content=\"Green Valley, Sohna Road · Weekend\"")
+                .contains("https://example.com/1.jpg")
+                .contains("\"@type\":\"LodgingBusiness\"")
+                .doesNotContain("noindex");
+        mvc.perform(get("/farmhouse/no-such-place")).andExpect(status().isNotFound());
+        assertThat(mvc.perform(get("/account")).andReturn().getResponse().getContentAsString()).contains("noindex");
+        mvc.perform(get("/farmhouses-in/sohna-road")).andExpect(status().isOk());
+        mvc.perform(get("/farmhouses-in/atlantis")).andExpect(status().isNotFound());
+        assertThat(mvc.perform(get("/sitemap.xml")).andReturn().getResponse().getContentAsString())
+                .contains("/farmhouse/" + slug).contains("/farmhouses-in/sohna-road");
+        assertThat(mvc.perform(get("/robots.txt")).andReturn().getResponse().getContentAsString())
+                .contains("Disallow: /admin").contains("Sitemap: ");
+    }
 }

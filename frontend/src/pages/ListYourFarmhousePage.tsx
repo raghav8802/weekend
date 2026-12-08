@@ -3,9 +3,11 @@ import { applyAsHost } from '../api'
 import { Icon } from '../components/Icon'
 import { useSite } from '../site'
 import { inr } from '../format'
+import { useTitle } from './InfoPages'
 
 /** Pitch for farmhouse owners, the plans, and a short form the team follows up on. */
 export function ListYourFarmhousePage() {
+  useTitle('List your farmhouse')
   const { config } = useSite()
   const pr = config?.pricing
   const [sent, setSent] = useState(false)

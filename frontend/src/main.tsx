@@ -15,6 +15,7 @@ import { AdminPage } from './pages/AdminPage'
 import { ListYourFarmhousePage } from './pages/ListYourFarmhousePage'
 import { HowItWorksPage } from './pages/HowItWorksPage'
 import { NotFound } from './pages/NotFound'
+import { ContactPage, HelpPage, PrivacyPage, RefundPolicyPage, TermsPage } from './pages/InfoPages'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -32,6 +33,12 @@ createRoot(document.getElementById('root')!).render(
             <Route path="admin" element={<AdminPage />} />
             <Route path="list-your-farmhouse" element={<ListYourFarmhousePage />} />
             <Route path="how-it-works" element={<HowItWorksPage />} />
+            <Route path="farmhouses-in/:areaSlug" element={<SearchPage />} />
+            <Route path="help" element={<HelpPage />} />
+            <Route path="contact" element={<ContactPage />} />
+            <Route path="terms" element={<TermsPage />} />
+            <Route path="privacy" element={<PrivacyPage />} />
+            <Route path="refund-policy" element={<RefundPolicyPage />} />
             <Route path="*" element={<NotFound />} />
           </Route>
         </Routes>

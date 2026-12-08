@@ -2892,3 +2892,58 @@ body.modal-open {
   display: block;
   margin: 16px auto;
 }
+
+/* Area links on the search page */
+.area-links {
+  margin-top: 32px;
+}
+.area-links h2 {
+  font-size: 1.15rem;
+  margin-bottom: 12px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chip {
+  border: 1px solid var(--line, #ddd);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 0.9rem;
+  text-decoration: none;
+  color: inherit;
+}
+.chip:hover,
+.chip.active {
+  border-color: currentColor;
+  font-weight: 600;
+}
+
+/* Help, contact and legal pages */
+.info-page {
+  padding-top: 24px;
+  padding-bottom: 48px;
+  line-height: 1.6;
+}
+.info-page h2 {
+  margin-top: 28px;
+  font-size: 1.2rem;
+}
+.info-page ul {
+  padding-left: 20px;
+}
+.info-page li {
+  margin-bottom: 6px;
+}
+.faq details {
+  border-bottom: 1px solid var(--line, #e5e5e5);
+  padding: 12px 0;
+}
+.faq summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.faq details > div {
+  margin-top: 8px;
+}
