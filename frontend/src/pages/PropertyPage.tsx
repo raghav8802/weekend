@@ -22,7 +22,7 @@ import { Stars } from '../components/Stars'
 import { Icon, amenityIcon } from '../components/Icon'
 import { Scenery } from '../components/Photos'
 import { useSite } from '../site'
-import { addDays, inr, prettyDate, rentLines, slotLabel, todayInIndia } from '../format'
+import { addDays, inr, photo, prettyDate, rentLines, slotLabel, todayInIndia } from '../format'
 
 const CALENDAR_DAYS = 120
 
@@ -110,7 +110,7 @@ export function PropertyPage() {
         {photos.length === 0 ? (
           <Scenery seed={p.slug} />
         ) : (
-          photos.map((url, i) => <img key={url} src={url} alt={`${p.name} photo ${i + 1}`} className={`g${i}`} />)
+          photos.map((url, i) => <img key={url} src={photo(url, i === 0 ? 1600 : 900)} alt={`${p.name} photo ${i + 1}`} className={`g${i}`} />)
         )}
       </div>
 

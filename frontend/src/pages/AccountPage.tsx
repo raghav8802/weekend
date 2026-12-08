@@ -16,7 +16,7 @@ import { Icon } from '../components/Icon'
 import { InvoiceList } from '../components/Invoices'
 import { Scenery } from '../components/Photos'
 import { useSite } from '../site'
-import { inr, prettyDate, prettyDateTime, slotLabel } from '../format'
+import { inr, prettyDate, prettyDateTime, slotLabel, photo } from '../format'
 
 type Tab = 'trips' | 'contacts' | 'profile'
 
@@ -182,7 +182,7 @@ export function AccountPage() {
 function TripCard({ b }: { b: Booking }) {
   return (
     <Link to={`/bookings/${b.reference}`} className="trip">
-      <div className="trip-photo">{b.photoUrl ? <img src={b.photoUrl} alt="" /> : <Scenery seed={b.propertySlug} label={false} />}</div>
+      <div className="trip-photo">{b.photoUrl ? <img src={photo(b.photoUrl, 600)} alt="" /> : <Scenery seed={b.propertySlug} label={false} />}</div>
       <div className="trip-body">
         <span className={`badge ${b.status === 'CONFIRMED' ? '' : b.status === 'CANCELLED' ? 'badge-muted' : 'badge-warn'}`}>
           {b.status === 'CONFIRMED' ? 'Confirmed' : b.status === 'CANCELLED' ? 'Cancelled' : 'Not paid'}

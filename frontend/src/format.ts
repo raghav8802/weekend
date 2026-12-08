@@ -65,3 +65,10 @@ export const slotLabel: Record<SlotType, string> = {
   NIGHT: 'Overnight',
   EVENT: 'Event / party',
 }
+
+/** A smaller, modern-format copy of a Cloudinary photo; other links are returned as they are. */
+export function photo(url: string, width: number): string {
+  const marker = '/image/upload/'
+  if (!url.includes('res.cloudinary.com') || !url.includes(marker)) return url
+  return url.replace(marker, `${marker}f_auto,q_auto,c_limit,w_${width}/`)
+}

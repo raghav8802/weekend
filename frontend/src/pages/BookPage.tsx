@@ -14,7 +14,7 @@ import {
 import { Icon, amenityIcon } from '../components/Icon'
 import { Scenery } from '../components/Photos'
 import { useSite } from '../site'
-import { inr, prettyDate, slotLabel, rentLines } from '../format'
+import { inr, photo, prettyDate, slotLabel, rentLines } from '../format'
 
 /** Step 2 of a protected booking: choose add-ons, see the full bill, log in and pay. */
 export function BookPage() {
@@ -258,7 +258,7 @@ export function BookPage() {
         <aside className="bill">
           <div className="bill-head">
             <div className="bill-thumb">
-              {property?.photoUrls[0] ? <img src={property.photoUrls[0]} alt="" /> : <Scenery seed={slug} label={false} />}
+              {property?.photoUrls[0] ? <img src={photo(property.photoUrls[0], 400)} alt="" /> : <Scenery seed={slug} label={false} />}
             </div>
             <div>
               <strong>{property?.name ?? '…'}</strong>

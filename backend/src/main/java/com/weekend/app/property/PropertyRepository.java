@@ -133,6 +133,11 @@ public class PropertyRepository {
                 .update();
     }
 
+    public void updatePhotos(UUID id, List<String> urls) {
+        jdbc.sql("UPDATE properties SET photo_urls = CAST(:urls AS text[]), updated_at = now() WHERE id = :id")
+                .param("urls", urls.toArray(String[]::new)).param("id", id).update();
+    }
+
     public void updateDetails(Property p) {
         jdbc.sql("""
                 UPDATE properties SET name = :name, area = :area, address = :address, latitude = :latitude,

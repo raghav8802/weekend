@@ -15,6 +15,8 @@ import {
   hostReplyReview,
   download,
   getHostInvoices,
+  saveHostPhotos,
+  signHostUpload,
   hostDeleteSpecialPrice,
   hostSaveSpecialPrice,
   hostSpecialPrices,
@@ -30,19 +32,20 @@ import {
 } from '../api'
 import { Stars } from '../components/Stars'
 import { InvoiceList, monthLabel, recentMonths } from '../components/Invoices'
+import { PhotoManager } from '../components/PhotoManager'
 import { Icon } from '../components/Icon'
 import { SpecialPrices } from '../components/SpecialPrices'
 import { useSite } from '../site'
 import { inr, prettyDate, prettyDateTime, slotLabel, todayInIndia } from '../format'
 
-type Tab = 'overview' | 'bookings' | 'enquiries' | 'reviews' | 'calendar' | 'addons' | 'plan'
+type Tab = 'overview' | 'bookings' | 'enquiries' | 'reviews' | 'calendar' | 'photos' | 'addons' | 'plan'
 
 const planName = { NONE: 'No plan', FOUNDING: 'Founding host (free)', MONTHLY: 'Monthly', YEARLY: 'Yearly' }
 
 /** The host's private dashboard, opened from their link or after logging in with their number. */
 export function HostPage() {
   const { token = '' } = useParams()
-  const { pay } = useSite()
+  const { pay, config } = useSite()
   const [view, setView] = useState<HostView | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -142,6 +145,7 @@ export function HostPage() {
     ['bookings', `Bookings${bookings.length ? ` (${bookings.length})` : ''}`],
     ['enquiries', `Enquiries${leads.length ? ` (${leads.length})` : ''}`],
     ['calendar', 'Calendar'],
+    ['photos', 'Photos'],
     ['addons', 'Add-ons'],
     ['reviews', `Reviews${view.reviews.length ? ` (${view.reviews.length})` : ''}`],
     ['plan', 'Plan & boost'],
@@ -306,6 +310,14 @@ export function HostPage() {
               ))}
             </ul>
           )}
+        </section>
+      )}
+
+      {tab === 'photos' && (
+        <section className="panel">
+          <h2>Photos</h2>
+          <p className="muted small">Guests decide on photos. Add bright, wide shots; drag your best one to the front as the cover. Changes show on your listing right away.</p>
+          <HostPhotos token={token} initial={property.photoUrls} uploadEnabled={config?.services.photoUpload ?? false} onSaved={(m) => { setNotice(m); load() }} />
         </section>
       )}
 
@@ -641,5 +653,34 @@ function Statements({ token, onError }: { token: string; onError: (m: string) =>
         <Icon name="download" size={16} /> Download statement
       </button>
     </div>
+  )
+}
+
+function HostPhotos({ token, initial, uploadEnabled, onSaved }: { token: string; initial: string[]; uploadEnabled: boolean; onSaved: (m: string) => void }) {
+  const [urls, setUrls] = useState(initial)
+  const [saving, setSaving] = useState(false)
+  const changed = urls.join('|') !== initial.join('|')
+  return (
+    <>
+      <PhotoManager urls={urls} onChange={setUrls} sign={() => signHostUpload(token)} uploadEnabled={uploadEnabled} />
+      <button
+        type="button"
+        className="btn btn-brand"
+        disabled={!changed || saving || urls.length === 0}
+        onClick={async () => {
+          setSaving(true)
+          try {
+            await saveHostPhotos(token, urls)
+            onSaved('Photos saved.')
+          } catch (e) {
+            onSaved(e instanceof Error ? e.message : 'Could not save the photos')
+          } finally {
+            setSaving(false)
+          }
+        }}
+      >
+        {saving ? 'Saving…' : 'Save photos'}
+      </button>
+    </>
   )
 }

@@ -5,7 +5,7 @@ import { Stars } from '../components/Stars'
 import { Icon } from '../components/Icon'
 import { Scenery } from '../components/Photos'
 import { useSite } from '../site'
-import { inr, prettyDate, prettyDateTime, slotLabel } from '../format'
+import { inr, prettyDate, prettyDateTime, slotLabel, photo } from '../format'
 
 const statusLabel: Record<Booking['status'], string> = {
   REQUESTED: 'Waiting for the host',
@@ -115,7 +115,7 @@ export function BookingPage() {
         <div className="book-main">
           <section className="panel trip-card">
             <div className="trip-photo">
-              {b.photoUrl ? <img src={b.photoUrl} alt="" /> : <Scenery seed={b.propertySlug} label={false} />}
+              {b.photoUrl ? <img src={photo(b.photoUrl, 600)} alt="" /> : <Scenery seed={b.propertySlug} label={false} />}
             </div>
             <div>
               <span className={`badge ${b.status === 'CONFIRMED' ? '' : b.status === 'CANCELLED' ? 'badge-muted' : 'badge-warn'}`}>

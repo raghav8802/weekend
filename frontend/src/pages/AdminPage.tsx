@@ -13,6 +13,7 @@ import {
   adminLeads,
   adminList,
   adminPayoutPaid,
+  signTeamUpload,
   download,
   adminReviews,
   adminHideReview,
@@ -39,6 +40,8 @@ import { Icon } from '../components/Icon'
 import { SpecialPrices } from '../components/SpecialPrices'
 import { StatusBadge } from './HostPage'
 import { monthLabel, recentMonths } from '../components/Invoices'
+import { PhotoManager } from '../components/PhotoManager'
+import { useSite } from '../site'
 import { inr, prettyDate, prettyDateTime, slotLabel, todayInIndia } from '../format'
 
 const AUTH_KEY = 'weekend-admin-auth'
@@ -654,6 +657,7 @@ function PropertyEditor({
   onAuthError: () => void
 }) {
   const [draft, setDraft] = useState<Draft>(() => toDraft(existing))
+  const { config } = useSite()
   const existingId = existing?.id
   const loadSpecials = useCallback(
     () => (existingId ? adminSpecialPrices(auth, existingId) : Promise.resolve([])),
@@ -724,10 +728,16 @@ function PropertyEditor({
           House rules
           <textarea rows={3} value={draft.houseRules} onChange={set('houseRules')} maxLength={3000} />
         </label>
-        <label>
-          Photo links, one per line (https://… or a sample like /demo/green-valley-1.svg)
-          <textarea rows={4} value={draft.photoUrls} onChange={set('photoUrls')} />
-        </label>
+        <div className="field">
+          <span>Photos (the first is the cover)</span>
+          <PhotoManager
+            urls={draft.photoUrls.split('\n').filter(Boolean)}
+            onChange={(urls) => setDraft((d) => ({ ...d, photoUrls: urls.join('\n') }))}
+            sign={() => signTeamUpload(auth, existingId)}
+            uploadEnabled={config?.services.photoUpload ?? false}
+            allowLinks
+          />
+        </div>
       </fieldset>
 
       <fieldset>

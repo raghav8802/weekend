@@ -26,7 +26,11 @@ import org.springframework.http.MediaType;
         "app.demo.otp-on-screen=true",
         "app.demo.payments=true",
         "app.jobs.enabled=false",
-        "integrations.site.team-alert-phones=9811100000"
+        "integrations.site.team-alert-phones=9811100000",
+        "integrations.cloudinary.cloud-name=demo-cloud",
+        "integrations.cloudinary.api-key=123",
+        "integrations.cloudinary.api-secret=shh",
+        "integrations.cloudinary.folder=weekend"
 })
 @AutoConfigureMockMvc
 class BookingOptionsTest extends IntegrationTestBase {
@@ -261,6 +265,36 @@ class BookingOptionsTest extends IntegrationTestBase {
                 .andExpect(status().isOk());
         mvc.perform(get("/api/host/" + p.get("hostToken").asText() + "/statement.pdf").param("month", "2999-01"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void photoUploadsAreSignedAndHostsUseOnlyOurUploads() throws Exception {
+        JsonNode p = goLive(createProperty("Green Valley", "Chhattarpur", 40));
+        String host = p.get("hostToken").asText();
+        JsonNode sig = json.readTree(mvc.perform(post("/api/host/" + host + "/uploads/sign"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        String folder = "weekend/" + p.get("id").asText();
+        assertThat(sig.get("folder").asText()).isEqualTo(folder);
+        assertThat(sig.get("uploadUrl").asText()).isEqualTo("https://api.cloudinary.com/v1_1/demo-cloud/image/upload");
+        String expected = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-1").digest(
+                ("allowed_formats=jpg,jpeg,png,webp,heic&folder=" + folder + "&timestamp=" + sig.get("timestamp").asLong()
+                        + "shh").getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        assertThat(sig.get("signature").asText()).isEqualTo(expected);
+        assertThat(sig.toString()).doesNotContain("shh");
+
+        String own = "https://res.cloudinary.com/demo-cloud/image/upload/v1/" + folder + "/lawn.jpg";
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/host/" + host + "/photos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"photoUrls\":[\"https://evil.example.com/x.jpg\"]}"))
+                .andExpect(status().isBadRequest());
+        // Existing photo kept, an uploaded one added in front as the cover.
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/host/" + host + "/photos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"photoUrls\":[\"" + own + "\",\"https://example.com/1.jpg\"]}"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/properties/" + p.get("slug").asText()))
+                .andExpect(jsonPath("$.photoUrls[0]").value(own))
+                .andExpect(jsonPath("$.photoUrls.length()").value(2));
     }
 
     private Map<String, Object> dayUse(LocalDate d) {

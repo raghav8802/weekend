@@ -518,6 +518,36 @@ export interface InvoiceSummary {
   total: number
   issuedAt: string
 }
+export interface UploadSignature {
+  uploadUrl: string
+  apiKey: string
+  timestamp: number
+  folder: string
+  allowedFormats: string
+  signature: string
+}
+export const signTeamUpload = (auth: string, propertyId?: string) =>
+  request<UploadSignature>('/api/admin/uploads/sign', post({ propertyId }), auth)
+export const signHostUpload = (token: string) =>
+  request<UploadSignature>(`/api/host/${encodeURIComponent(token)}/uploads/sign`, post({}))
+export const saveHostPhotos = (token: string, photoUrls: string[]) =>
+  request<string[]>(`/api/host/${encodeURIComponent(token)}/photos`, { method: 'PUT', body: JSON.stringify({ photoUrls }) })
+
+/** Sends one photo straight to Cloudinary with a signature from our server. Returns its https link. */
+export async function uploadPhoto(file: File, sig: UploadSignature): Promise<string> {
+  const form = new FormData()
+  form.append('file', file)
+  form.append('api_key', sig.apiKey)
+  form.append('timestamp', String(sig.timestamp))
+  form.append('folder', sig.folder)
+  form.append('allowed_formats', sig.allowedFormats)
+  form.append('signature', sig.signature)
+  const res = await fetch(sig.uploadUrl, { method: 'POST', body: form })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok || !body.secure_url) throw new Error(body.error?.message ?? `Could not upload ${file.name}`)
+  return body.secure_url as string
+}
+
 export const getMyInvoices = () => request<InvoiceSummary[]>('/api/me/invoices')
 export const getHostInvoices = (token: string) =>
   request<InvoiceSummary[]>(`/api/host/${encodeURIComponent(token)}/invoices`)

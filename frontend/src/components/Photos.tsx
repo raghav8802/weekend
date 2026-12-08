@@ -1,3 +1,4 @@
+import { photo } from '../format'
 import { useState } from 'react'
 import { Icon } from './Icon'
 
@@ -63,7 +64,7 @@ export function CardPhotos({ urls, seed, alt }: { urls: string[]; seed: string; 
   }
   return (
     <div className="card-photos">
-      <img src={urls[index]} alt={alt} loading="lazy" />
+      <img src={photo(urls[index], 800)} alt={alt} loading="lazy" />
       {urls.length > 1 && (
         <>
           <button type="button" className="photo-nav prev" aria-label="Previous photo" onClick={(e) => go(e, -1)}>
