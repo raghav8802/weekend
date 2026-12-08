@@ -25,7 +25,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'org.flywaydb:flyway-core'
     // PDF receipts, tax invoices and host statements.
-    implementation 'com.github.librepdf:openpdf:2.0.3'
+    implementation 'com.github.librepdf:openpdf:4.0.0'
     implementation 'org.flywaydb:flyway-database-postgresql'
     // Error reports to Sentry; off until SENTRY_DSN is set.
     implementation 'io.sentry:sentry-spring-boot-starter-jakarta:8.65.1'
