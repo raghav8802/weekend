@@ -8,6 +8,8 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,13 +21,18 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class PaymentService {
 
+    private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
+
     private final PaymentRepository payments;
     private final AppProperties props;
+    private final RazorpayClient razorpay;
     private final Map<Purpose, PaymentHandler> handlers = new EnumMap<>(Purpose.class);
 
-    public PaymentService(PaymentRepository payments, AppProperties props, List<PaymentHandler> handlers) {
+    public PaymentService(PaymentRepository payments, AppProperties props, List<PaymentHandler> handlers,
+                          RazorpayClient razorpay) {
         this.payments = payments;
         this.props = props;
+        this.razorpay = razorpay;
         handlers.forEach(h -> h.purposes().forEach(p -> this.handlers.put(p, h)));
     }
 
@@ -44,8 +51,63 @@ public class PaymentService {
 
     public Payment create(Purpose purpose, int amount, int gst, UUID guestId, UUID propertyId, UUID bookingId,
                           String detail) {
+        if (!props.demo().payments() && !razorpay.enabled()) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Online payments are not available right now. Please try again later.");
+        }
         return payments.create(purpose, amount, gst, guestId, propertyId, bookingId, detail,
                 props.demo().payments() ? "DEMO" : "RAZORPAY");
+    }
+
+    /** What the website needs to open Razorpay Checkout for this payment. */
+    public record GatewayOrder(String keyId, String orderId, long amountPaise, String currency, String description) {
+    }
+
+    /** Creates the Razorpay order the first time it is asked for; later calls reuse it. */
+    @Transactional
+    public GatewayOrder gatewayOrder(String reference) {
+        Payment p = payments.findByReference(reference).orElseThrow(() -> ApiException.notFound("Payment"));
+        if (!"RAZORPAY".equals(p.provider())) {
+            throw ApiException.badRequest("This is a test payment");
+        }
+        if (p.status() != Status.CREATED) {
+            throw ApiException.badRequest("This payment is already " + p.status().name().toLowerCase());
+        }
+        String orderId = p.gatewayOrderId();
+        if (orderId == null) {
+            orderId = razorpay.createOrder(p.amount(), p.reference(),
+                    Map.of("reference", p.reference(), "purpose", p.purpose().name()));
+            payments.setOrderId(p.id(), orderId);
+        }
+        return new GatewayOrder(razorpay.keyId(), orderId, p.amount() * 100L, "INR", describe(p));
+    }
+
+    /** Razorpay Checkout's success callback, checked by its signature before anything is credited. */
+    @Transactional
+    public PaymentView confirmCheckout(String reference, String orderId, String paymentId, String signature) {
+        Payment p = payments.findByReference(reference).orElseThrow(() -> ApiException.notFound("Payment"));
+        if (p.gatewayOrderId() == null || !p.gatewayOrderId().equals(orderId)
+                || !razorpay.checkoutSignatureValid(orderId, paymentId, signature)) {
+            throw ApiException.badRequest("We could not verify this payment. If money was taken, it will be "
+                    + "confirmed or refunded automatically within a few minutes.");
+        }
+        payments.setGatewayPaymentId(p.id(), paymentId);
+        return complete(reference, true);
+    }
+
+    /** A verified Razorpay webhook said the order was paid. */
+    @Transactional
+    public void gatewayPaid(String orderId, String paymentId) {
+        payments.findByOrderId(orderId).ifPresentOrElse(p -> {
+            payments.setGatewayPaymentId(p.id(), paymentId);
+            complete(p.reference(), true);
+        }, () -> log.warn("Webhook for an unknown Razorpay order {}", orderId));
+    }
+
+    /** Unpaid for too long: the payment fails and its booking's dates are released. */
+    @Transactional
+    public void expire(String reference) {
+        complete(reference, false);
     }
 
     public PaymentView view(String reference) {
@@ -65,6 +127,13 @@ public class PaymentService {
     @Transactional
     public PaymentView complete(String reference, boolean success) {
         Payment p = payments.findByReference(reference).orElseThrow(() -> ApiException.notFound("Payment"));
+        if (success && p.status() == Status.FAILED) {
+            // Money arrived after we gave up on the payment (e.g. a late UPI approval): give it all back.
+            log.warn("Late payment {} received after expiry: refunding in full", p.reference());
+            payments.markPaid(p.id());
+            payments.refund(p.id(), p.amount());
+            return view(reference);
+        }
         if (p.status() != Status.CREATED) {
             // Already handled: a double click or a repeated webhook changes nothing.
             return PaymentView.of(p, props.demo().payments(), describe(p));

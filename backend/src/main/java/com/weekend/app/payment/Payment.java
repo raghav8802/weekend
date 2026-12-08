@@ -17,7 +17,9 @@ public record Payment(
         UUID bookingId,
         String detail,
         OffsetDateTime createdAt,
-        OffsetDateTime paidAt) {
+        OffsetDateTime paidAt,
+        String gatewayOrderId,
+        String gatewayPaymentId) {
 
     public enum Purpose {
         BOOKING, CONTACT_PACK, PLANNER_PASS, SUBSCRIPTION, BOOST

@@ -353,6 +353,17 @@ export interface RevenuePeriod {
   net: number
 }
 
+export interface RefundIssue {
+  id: string
+  paymentReference: string
+  gatewayPaymentId?: string
+  amount: number
+  status: 'PENDING' | 'SENT' | 'FAILED'
+  attempts: number
+  lastError?: string
+  createdAt: string
+}
+
 export interface Revenue {
   thisMonth: RevenuePeriod
   allTime: RevenuePeriod
@@ -366,6 +377,7 @@ export interface Revenue {
   boosted: number
   guests: number
   contactsThisMonth: number
+  refundIssues: RefundIssue[]
 }
 
 export interface HostApplication {
@@ -480,6 +492,17 @@ export const applyAsHost = (body: {
 // --- payments ---
 
 export const getPayment = (ref: string) => request<PaymentView>(`/api/payments/${encodeURIComponent(ref)}`)
+export interface GatewayOrder {
+  keyId: string
+  orderId: string
+  amountPaise: number
+  currency: string
+  description: string
+}
+export const createGatewayOrder = (ref: string) =>
+  request<GatewayOrder>(`/api/payments/${encodeURIComponent(ref)}/order`, post({}))
+export const confirmGatewayPayment = (ref: string, body: { orderId: string; paymentId: string; signature: string }) =>
+  request<PaymentView>(`/api/payments/${encodeURIComponent(ref)}/confirm`, post(body))
 export const demoCompletePayment = (ref: string, success: boolean) =>
   request<PaymentView>(`/api/payments/${encodeURIComponent(ref)}/demo-complete`, post({ success }))
 
@@ -558,6 +581,8 @@ export const adminPayoutPaid = (auth: string, ref: string) =>
   request<Booking>(`/api/admin/bookings/${encodeURIComponent(ref)}/payout-paid`, { method: 'POST' }, auth)
 export const adminGuests = (auth: string) => request<GuestSummary[]>('/api/admin/guests', {}, auth)
 export const adminRevenue = (auth: string) => request<Revenue>('/api/admin/revenue', {}, auth)
+export const adminRefundDone = (auth: string, id: string) =>
+  request<void>(`/api/admin/refunds/${id}/done`, post({}), auth)
 export const adminApplications = (auth: string) => request<HostApplication[]>('/api/admin/applications', {}, auth)
 export const adminApplicationStatus = (auth: string, id: string, status: HostApplication['status']) =>
   request<void>(`/api/admin/applications/${id}/status`, post({ status }), auth)

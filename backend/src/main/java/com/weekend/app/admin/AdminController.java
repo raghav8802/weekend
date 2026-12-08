@@ -65,7 +65,31 @@ public class AdminController {
 
     public record Revenue(Period thisMonth, Period allTime, int bookingValue, int payoutsPending, int payoutsPaid,
                           int refunds, int liveListings, int foundingListings, int paidListings, int boosted,
-                          int guests, int contactsThisMonth) {
+                          int guests, int contactsThisMonth, List<RefundIssue> refundIssues) {
+    }
+
+    /** A refund Razorpay refused, or one stuck for over an hour: the team refunds it by hand. */
+    public record RefundIssue(UUID id, String paymentReference, String gatewayPaymentId, int amount, String status,
+                              int attempts, String lastError, OffsetDateTime createdAt) {
+    }
+
+    @PostMapping("/refunds/{id}/done")
+    public void refundDoneByHand(@PathVariable UUID id) {
+        jdbc.sql("UPDATE refunds SET status = 'PROCESSED', processed_at = now(), last_error = 'Refunded by hand' "
+                + "WHERE id = :id AND status <> 'PROCESSED'").param("id", id).update();
+    }
+
+    private List<RefundIssue> refundIssues() {
+        return jdbc.sql("""
+                SELECT r.*, p.reference, p.gateway_payment_id FROM refunds r JOIN payments p ON p.id = r.payment_id
+                WHERE r.status = 'FAILED' OR (r.status IN ('PENDING', 'SENT') AND r.created_at < now() - interval '1 hour')
+                ORDER BY r.created_at LIMIT 100
+                """)
+                .query((rs, i) -> new RefundIssue(rs.getObject("id", UUID.class), rs.getString("reference"),
+                        rs.getString("gateway_payment_id"), rs.getInt("amount"), rs.getString("status"),
+                        rs.getInt("attempts"), rs.getString("last_error"),
+                        rs.getObject("created_at", OffsetDateTime.class)))
+                .list();
     }
 
     @GetMapping("/bookings")
@@ -134,7 +158,8 @@ public class AdminController {
                 integer("SELECT count(*) FROM properties WHERE boosted_until > now()"),
                 integer("SELECT count(*) FROM guests"),
                 jdbc.sql("SELECT count(*) FROM leads WHERE created_at >= :m").param("m", monthStart)
-                        .query(Integer.class).single());
+                        .query(Integer.class).single(),
+                refundIssues());
     }
 
     private Period period(String label, OffsetDateTime from) {

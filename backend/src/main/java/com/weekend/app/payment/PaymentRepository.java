@@ -50,6 +50,27 @@ public class PaymentRepository {
                 .param("ref", reference).query(MAPPER).optional();
     }
 
+    public Optional<Payment> findByOrderId(String orderId) {
+        return jdbc.sql("SELECT * FROM payments WHERE gateway_order_id = :o FOR UPDATE")
+                .param("o", orderId).query(MAPPER).optional();
+    }
+
+    public void setOrderId(UUID id, String orderId) {
+        jdbc.sql("UPDATE payments SET gateway_order_id = :o WHERE id = :id").param("o", orderId).param("id", id)
+                .update();
+    }
+
+    public void setGatewayPaymentId(UUID id, String paymentId) {
+        jdbc.sql("UPDATE payments SET gateway_payment_id = coalesce(gateway_payment_id, :g) WHERE id = :id")
+                .param("g", paymentId).param("id", id).update();
+    }
+
+    /** Unpaid payments started before this moment, for expiry. */
+    public List<Payment> unpaidBefore(OffsetDateTime before, int limit) {
+        return jdbc.sql("SELECT * FROM payments WHERE status = 'CREATED' AND created_at < :t ORDER BY created_at LIMIT :n")
+                .param("t", before).param("n", limit).query(MAPPER).list();
+    }
+
     public Optional<Payment> findPaidForBooking(UUID bookingId) {
         return jdbc.sql("""
                 SELECT * FROM payments WHERE booking_id = :id AND status IN ('PAID', 'PARTLY_REFUNDED', 'REFUNDED')
@@ -66,8 +87,13 @@ public class PaymentRepository {
         jdbc.sql("UPDATE payments SET status = 'FAILED' WHERE id = :id").param("id", id).update();
     }
 
-    /** Records a refund of part or all of a paid amount. */
+    /** Records a refund of part or all of a paid amount and queues it for the gateway. */
     public void refund(UUID id, int amount) {
+        jdbc.sql("""
+                INSERT INTO refunds (id, payment_id, amount)
+                SELECT :rid, id, least(:amount, amount - refunded) FROM payments WHERE id = :id AND amount > refunded
+                """)
+                .param("rid", UUID.randomUUID()).param("id", id).param("amount", amount).update();
         jdbc.sql("""
                 UPDATE payments SET refunded = least(amount, refunded + :amount),
                     status = CASE WHEN refunded + :amount >= amount THEN 'REFUNDED' ELSE 'PARTLY_REFUNDED' END
@@ -105,6 +131,8 @@ public class PaymentRepository {
                 rs.getObject("booking_id", UUID.class),
                 rs.getString("detail"),
                 rs.getObject("created_at", OffsetDateTime.class),
-                rs.getObject("paid_at", OffsetDateTime.class));
+                rs.getObject("paid_at", OffsetDateTime.class),
+                rs.getString("gateway_order_id"),
+                rs.getString("gateway_payment_id"));
     }
 }

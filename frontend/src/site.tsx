@@ -1,7 +1,10 @@
 // App-wide state: site settings, the logged-in guest, and the checkout dialog.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  confirmGatewayPayment,
+  createGatewayOrder,
   demoCompletePayment,
+  getPayment,
   getConfig,
   getMe,
   logoutSession,
@@ -149,6 +152,8 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
         <CheckoutDialog
           checkout={checkout}
           demo={config?.demo.payments ?? true}
+          brandName={config?.brandName ?? 'Weekend'}
+          phone={me?.phone}
           onClose={(paid) => {
             setCheckout(null)
             payDone.current?.(paid)
@@ -302,31 +307,124 @@ function LoginDialog({
   )
 }
 
+// Razorpay's checkout script, loaded only when someone pays.
+interface RazorpayResponse {
+  razorpay_order_id: string
+  razorpay_payment_id: string
+  razorpay_signature: string
+}
+interface RazorpayInstance {
+  open(): void
+  on(event: 'payment.failed', cb: (r: { error?: { description?: string } }) => void): void
+}
+declare global {
+  interface Window {
+    Razorpay?: new (options: Record<string, unknown>) => RazorpayInstance
+  }
+}
+
+let razorpayScript: Promise<void> | null = null
+function loadRazorpay(): Promise<void> {
+  if (window.Razorpay) return Promise.resolve()
+  razorpayScript ??= new Promise<void>((resolve, reject) => {
+    const s = document.createElement('script')
+    s.src = 'https://checkout.razorpay.com/v1/checkout.js'
+    s.async = true
+    s.onload = () => resolve()
+    s.onerror = () => {
+      razorpayScript = null
+      reject(new Error('Could not load the payment window. Check your connection and try again.'))
+    }
+    document.head.appendChild(s)
+  })
+  return razorpayScript
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
 function CheckoutDialog({
   checkout,
   demo,
+  brandName,
+  phone,
   onClose,
 }: {
   checkout: Checkout
   demo: boolean
+  brandName: string
+  phone?: string
   onClose: (paid: boolean) => void
 }) {
   const [busy, setBusy] = useState<'pay' | 'fail' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [method, setMethod] = useState<'upi' | 'card' | 'netbanking'>('upi')
 
+  function settle(status: string) {
+    if (status === 'PAID') onClose(true)
+    else if (status === 'REFUNDED') {
+      setError('Someone else booked these dates a moment ago. Your payment is being refunded in full.')
+    } else setError('The payment did not go through. No money was taken. Try again.')
+  }
+
   async function complete(success: boolean) {
     setBusy(success ? 'pay' : 'fail')
     setError(null)
     try {
       const res = await demoCompletePayment(checkout.paymentReference, success)
-      if (res.status === 'PAID') onClose(true)
-      else if (res.status === 'REFUNDED') {
-        setError('Someone else booked these dates a moment ago. Your payment has been refunded in full.')
-      } else setError('The payment did not go through. No money was taken. Try again.')
+      settle(res.status)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Payment failed')
     } finally {
+      setBusy(null)
+    }
+  }
+
+  /** If our check of the payment failed, the webhook may still credit it: look again for a few seconds. */
+  async function waitForWebhook() {
+    for (let i = 0; i < 6; i++) {
+      await sleep(2500)
+      const p = await getPayment(checkout.paymentReference).catch(() => null)
+      if (p && p.status !== 'CREATED') return settle(p.status)
+    }
+    setError('We are still waiting to hear from the bank. If money was taken, this booking will confirm by itself or be refunded in full. Check My bookings in a few minutes.')
+  }
+
+  async function payLive() {
+    setBusy('pay')
+    setError(null)
+    try {
+      const [order] = await Promise.all([createGatewayOrder(checkout.paymentReference), loadRazorpay()])
+      if (!window.Razorpay) throw new Error('Could not load the payment window.')
+      const rzp = new window.Razorpay({
+        key: order.keyId,
+        order_id: order.orderId,
+        amount: order.amountPaise,
+        currency: order.currency,
+        name: brandName,
+        description: order.description,
+        prefill: phone ? { contact: '+' + phone } : undefined,
+        theme: { color: '#1f6f50' },
+        handler: async (r: RazorpayResponse) => {
+          setBusy('pay')
+          try {
+            const res = await confirmGatewayPayment(checkout.paymentReference, {
+              orderId: r.razorpay_order_id,
+              paymentId: r.razorpay_payment_id,
+              signature: r.razorpay_signature,
+            })
+            settle(res.status)
+          } catch {
+            await waitForWebhook()
+          } finally {
+            setBusy(null)
+          }
+        },
+        modal: { ondismiss: () => setBusy(null), confirm_close: true },
+      })
+      rzp.on('payment.failed', (r) => setError(r.error?.description ?? 'The payment did not go through. Try again.'))
+      rzp.open()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Payment failed')
       setBusy(null)
     }
   }
@@ -338,6 +436,7 @@ function CheckoutDialog({
           <span className="muted">{checkout.description}</span>
           <strong>{inr(checkout.amount)}</strong>
         </div>
+        {demo && (
         <div className="segmented checkout-methods" role="radiogroup" aria-label="Payment method">
           {(
             [
@@ -351,15 +450,16 @@ function CheckoutDialog({
             </button>
           ))}
         </div>
+        )}
         {demo ? (
           <p className="alert alert-info">
             <Icon name="info" size={16} /> Test checkout: no money moves. In the live version this opens Razorpay for {method === 'upi' ? 'UPI apps like GPay and PhonePe' : method === 'card' ? 'debit and credit cards' : 'net banking'}.
           </p>
         ) : (
-          <p className="muted small">You’ll be taken to our payment partner to finish.</p>
+          <p className="muted small">Pay securely with UPI (GPay, PhonePe, Paytm), cards or net banking through Razorpay.</p>
         )}
         {error && <p className="alert alert-error">{error}</p>}
-        <button type="button" className="btn btn-brand btn-block btn-lg" disabled={busy !== null} onClick={() => complete(true)}>
+        <button type="button" className="btn btn-brand btn-block btn-lg" disabled={busy !== null} onClick={() => (demo ? complete(true) : payLive())}>
           <Icon name="shield" size={18} /> {busy === 'pay' ? 'Paying…' : `Pay ${inr(checkout.amount)}`}
         </button>
         {demo && (

@@ -15,6 +15,7 @@ import {
   adminPayoutPaid,
   adminRefund,
   adminRevenue,
+  adminRefundDone,
   adminRotateLink,
   adminSetPlan,
   adminSetStatus,
@@ -27,6 +28,7 @@ import {
   type Plan,
   type PropertyForm,
   type Revenue,
+  type RefundIssue,
 } from '../api'
 import { Icon } from '../components/Icon'
 import { SpecialPrices } from '../components/SpecialPrices'
@@ -212,7 +214,7 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
 
       {message && <p className="alert alert-ok">{message}</p>}
 
-      {tab === 'revenue' && (revenue ? <RevenueView r={revenue} /> : <p className="muted">Loading…</p>)}
+      {tab === 'revenue' && (revenue ? <RevenueView r={revenue} auth={auth} onChange={load} /> : <p className="muted">Loading…</p>)}
 
       {tab === 'farmhouses' && (
         <div className="table-wrap">
@@ -399,12 +401,52 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
   )
 }
 
-function RevenueView({ r }: { r: Revenue }) {
+function RefundIssues({ issues, auth, onChange }: { issues: RefundIssue[]; auth: string; onChange: () => void }) {
+  if (issues.length === 0) return null
+  return (
+    <section className="panel panel-warn">
+      <h2>Refunds that need you ({issues.length})</h2>
+      <p className="muted small">
+        Razorpay refused these or they are stuck. Refund them from the Razorpay dashboard (search the payment id), then mark them done here.
+      </p>
+      <table className="revenue-table">
+        <thead>
+          <tr><th>Payment</th><th>Razorpay id</th><th>Amount</th><th>Status</th><th>Problem</th><th /></tr>
+        </thead>
+        <tbody>
+          {issues.map((i) => (
+            <tr key={i.id}>
+              <td className="mono">{i.paymentReference}</td>
+              <td className="mono">{i.gatewayPaymentId ?? '—'}</td>
+              <td>{inr(i.amount)}</td>
+              <td>{i.status.toLowerCase()} · {i.attempts} tries</td>
+              <td className="small">{i.lastError ?? 'Waiting for Razorpay'}</td>
+              <td>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => {
+                    if (confirm(`Mark the refund of ${inr(i.amount)} as done by hand?`)) adminRefundDone(auth, i.id).then(onChange)
+                  }}
+                >
+                  Done by hand
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  )
+}
+
+function RevenueView({ r, auth, onChange }: { r: Revenue; auth: string; onChange: () => void }) {
   const [period, setPeriod] = useState<'thisMonth' | 'allTime'>('thisMonth')
   const p = r[period]
   const max = Math.max(1, ...p.streams.map((s) => s.net))
   return (
     <>
+      <RefundIssues issues={r.refundIssues} auth={auth} onChange={onChange} />
       <div className="stats">
         <div><strong>{inr(p.net)}</strong><span>earned after GST · {p.label.toLowerCase()}</span></div>
         <div><strong>{r.liveListings}</strong><span>live farmhouses ({r.foundingListings} founding, {r.paidListings} paid)</span></div>

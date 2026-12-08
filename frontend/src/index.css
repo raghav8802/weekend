@@ -2793,3 +2793,10 @@ body.modal-open {
     grid-template-columns: 1fr auto;
   }
 }
+
+/* Team alerts that need action */
+.panel-warn {
+  border-color: var(--warn, #c77d00);
+  background: color-mix(in srgb, var(--warn, #c77d00) 7%, var(--surface, #fff));
+}
+.panel-warn .revenue-table td { vertical-align: top; }
