@@ -2812,3 +2812,17 @@ body.modal-open {
 .pay-options input { margin-top: 4px; accent-color: var(--brand, #1f6f50); }
 .bill-lines .due-now { font-weight: 600; color: var(--brand, #1f6f50); }
 .note { font-style: italic; color: var(--ink-2, #555); margin-top: 2px; }
+
+/* Stars and reviews */
+.stars { letter-spacing: 1px; color: var(--line-2, #ddd); line-height: 1; }
+.stars .on { color: #e3a008; }
+.stars-pick button { background: none; border: 0; padding: 2px; font: inherit; color: inherit; cursor: pointer; }
+.stars-pick button.on { color: #e3a008; }
+.stars-inline { font-size: 14px; white-space: nowrap; font-weight: 600; }
+.card-line { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.review-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 20px; }
+.review-list li { display: grid; gap: 6px; }
+.review-head { display: flex; gap: 10px; align-items: center; }
+.review-reply { margin: 4px 0 0 16px; padding-left: 12px; border-left: 3px solid var(--line, #eee); }
+.rating-summary { display: flex; align-items: center; gap: 10px; font-size: 18px; }
+@media (min-width: 720px) { .review-list { grid-template-columns: 1fr 1fr; gap: 24px 40px; } }

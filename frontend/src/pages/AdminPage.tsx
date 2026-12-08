@@ -13,6 +13,8 @@ import {
   adminLeads,
   adminList,
   adminPayoutPaid,
+  adminReviews,
+  adminHideReview,
   adminSettleDeposit,
   adminRefund,
   adminRevenue,
@@ -29,6 +31,7 @@ import {
   type Plan,
   type PropertyForm,
   type Revenue,
+  type ReviewView,
   type RefundIssue,
 } from '../api'
 import { Icon } from '../components/Icon'
@@ -102,7 +105,7 @@ function Login({ onLogin }: { onLogin: (auth: string) => void }) {
   )
 }
 
-type AdminTab = 'revenue' | 'farmhouses' | 'bookings' | 'leads' | 'guests' | 'applications'
+type AdminTab = 'revenue' | 'farmhouses' | 'bookings' | 'leads' | 'guests' | 'reviews' | 'applications'
 
 const planLabel: Record<Plan, string> = { NONE: 'No plan', FOUNDING: 'Founding', MONTHLY: 'Monthly', YEARLY: 'Yearly' }
 
@@ -187,6 +190,7 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
     ['bookings', `Bookings${count(bookings.length)}`],
     ['leads', `Leads${count(leads.length)}`],
     ['guests', `Guests${count(guests.length)}`],
+    ['reviews', 'Reviews'],
     ['applications', `Host sign-ups${loaded && newApps ? ` (${newApps} new)` : ''}`],
   ]
 
@@ -391,6 +395,8 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
           </table>
         </div>
       )}
+
+      {tab === 'reviews' && <ReviewsAdmin auth={auth} onError={handle} />}
 
       {tab === 'applications' && (
         <div className="table-wrap">
@@ -744,5 +750,43 @@ function PropertyEditor({
         </button>
       </div>
     </form>
+  )
+}
+
+function ReviewsAdmin({ auth, onError }: { auth: string; onError: (e: unknown) => void }) {
+  const [rows, setRows] = useState<ReviewView[] | null>(null)
+  const load = useCallback(() => {
+    adminReviews(auth).then(setRows).catch(onError)
+  }, [auth, onError])
+  useEffect(load, [load])
+  if (!rows) return <p className="muted">Loading…</p>
+  return (
+    <div className="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Farmhouse</th><th>Guest</th><th>Rating</th><th>Review</th><th /></tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.bookingReference} className={r.hidden ? 'muted' : ''}>
+              <td>{r.propertyName}<div className="muted small mono">{r.bookingReference}</div></td>
+              <td>{r.guestName}<div className="muted small">stayed {prettyDate(r.stayedOn)}</div></td>
+              <td>{'★'.repeat(r.rating)}</td>
+              <td className="small prewrap">{r.body || '—'}{r.hostReply && <div className="muted">Host: {r.hostReply}</div>}</td>
+              <td>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => adminHideReview(auth, r.bookingReference, !r.hidden).then(load).catch(onError)}
+                >
+                  {r.hidden ? 'Show' : 'Hide'}
+                </button>
+              </td>
+            </tr>
+          ))}
+          {rows.length === 0 && <tr><td colSpan={5} className="muted">No reviews yet.</td></tr>}
+        </tbody>
+      </table>
+    </div>
   )
 }

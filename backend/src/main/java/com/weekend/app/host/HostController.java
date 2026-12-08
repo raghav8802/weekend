@@ -65,11 +65,15 @@ public class HostController {
     private final AppProperties props;
     private final com.weekend.app.property.PriceService prices;
 
+    private final com.weekend.app.review.ReviewService reviewService;
+
     public HostController(PropertyRepository properties, LeadRepository leads, AvailabilityRepository availability,
                           AddonRepository addons, BookingService bookings, PaymentService payments,
                           PaymentRepository paymentRecords, AppProperties props,
-                          com.weekend.app.property.PriceService prices) {
+                          com.weekend.app.property.PriceService prices,
+                          com.weekend.app.review.ReviewService reviewService) {
         this.prices = prices;
+        this.reviewService = reviewService;
         this.properties = properties;
         this.leads = leads;
         this.availability = availability;
@@ -102,7 +106,8 @@ public class HostController {
 
     public record HostView(PublicProperty property, String status, LeadSummary summary, List<Lead> leads,
                            List<HostBlock> blocks, PlanView plan, List<Addon> addons, List<BookingView> bookings,
-                           Earnings earnings, List<BillingLine> billing) {
+                           Earnings earnings, List<BillingLine> billing,
+                           List<com.weekend.app.review.ReviewService.ReviewView> reviews) {
     }
 
     public record AddonForm(@NotBlank @jakarta.validation.constraints.Size(max = 80) String name,
@@ -174,7 +179,7 @@ public class HostController {
                 .toList();
         return new HostView(PublicProperty.from(p), p.status().name(), new LeadSummary(all.size(), booked, recent),
                 all, blocks, plan, addons.forProperty(p.id(), false), hostBookings,
-                new Earnings(confirmedOrDone, upcoming, pending, paid), billing);
+                new Earnings(confirmedOrDone, upcoming, pending, paid), billing, reviewService.forHost(p));
     }
 
     // ---------- Special-date prices ----------
@@ -258,6 +263,12 @@ public class HostController {
     }
 
     // ---------- Protected bookings ----------
+
+    @PostMapping("/reviews/{reference}/reply")
+    public void replyToReview(@PathVariable String token, @PathVariable String reference,
+                              @Valid @RequestBody com.weekend.app.review.ReviewService.ReplyForm form) {
+        reviewService.reply(host(token), reference, form.reply());
+    }
 
     @PostMapping("/bookings/{reference}/accept")
     public BookingView acceptRequest(@PathVariable String token, @PathVariable String reference) {

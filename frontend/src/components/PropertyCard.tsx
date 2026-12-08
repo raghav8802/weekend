@@ -27,6 +27,11 @@ export function PropertyCard({ p, query }: { p: PublicProperty; query?: string }
       <div className="card-body">
         <div className="card-line">
           <h3>{p.name}</h3>
+          {p.rating != null && (
+            <span className="stars-inline" aria-label={`${p.rating} out of 5 from ${p.reviewCount} reviews`}>
+              ★ {p.rating.toFixed(1)} <span className="muted">({p.reviewCount})</span>
+            </span>
+          )}
         </div>
         <p className="muted">{p.area}</p>
         <p className="muted">{facts}</p>

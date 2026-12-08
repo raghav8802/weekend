@@ -35,8 +35,11 @@ public class AdminController {
     private final PropertyService propertyService;
     private final JdbcClient jdbc;
 
+    private final com.weekend.app.review.ReviewService reviewService;
+
     public AdminController(BookingService bookings, GuestRepository guests, PropertyService propertyService,
-                           JdbcClient jdbc) {
+                           JdbcClient jdbc, com.weekend.app.review.ReviewService reviewService) {
+        this.reviewService = reviewService;
         this.bookings = bookings;
         this.guests = guests;
         this.propertyService = propertyService;
@@ -71,6 +74,19 @@ public class AdminController {
     /** A refund Razorpay refused, or one stuck for over an hour: the team refunds it by hand. */
     public record RefundIssue(UUID id, String paymentReference, String gatewayPaymentId, int amount, String status,
                               int attempts, String lastError, OffsetDateTime createdAt) {
+    }
+
+    @GetMapping("/reviews")
+    public List<com.weekend.app.review.ReviewService.ReviewView> reviews() {
+        return reviewService.forTeam();
+    }
+
+    public record Hidden(boolean hidden) {
+    }
+
+    @PostMapping("/reviews/{reference}/hidden")
+    public void hideReview(@PathVariable String reference, @RequestBody Hidden h) {
+        reviewService.setHidden(reference, h.hidden());
     }
 
     @PostMapping("/refunds/{id}/done")

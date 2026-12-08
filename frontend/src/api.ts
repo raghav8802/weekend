@@ -29,11 +29,34 @@ export interface PublicProperty {
   verified: boolean
   featured: boolean
   demo: boolean
+  /** Average stars, to one decimal; missing until the first review. */
+  rating?: number
+  reviewCount: number
+}
+
+export interface PublicReview {
+  guestFirstName: string
+  stayedIn: string
+  rating: number
+  body: string
+  hostReply?: string
+}
+
+export interface ReviewView {
+  bookingReference: string
+  guestName: string
+  rating: number
+  body: string
+  hostReply?: string
+  hidden: boolean
+  stayedOn: string
+  createdAt: string
+  propertyName: string
 }
 
 export type Plan = 'NONE' | 'FOUNDING' | 'MONTHLY' | 'YEARLY'
 
-export interface AdminProperty extends Omit<PublicProperty, 'hostFirstName' | 'verified' | 'featured' | 'demo'> {
+export interface AdminProperty extends Omit<PublicProperty, 'hostFirstName' | 'verified' | 'featured' | 'demo' | 'rating' | 'reviewCount'> {
   id: string
   address: string
   latitude?: number
@@ -224,6 +247,8 @@ export interface Booking {
   requestExpiresAt?: string
   guestNote?: string
   canClaimDeposit: boolean
+  myRating?: number
+  canReview: boolean
 }
 
 export interface Started {
@@ -272,6 +297,7 @@ export interface HostView {
   bookings: Booking[]
   earnings: { bookings: number; upcoming: number; payoutPending: number; paidOut: number }
   billing: { reference: string; purpose: 'SUBSCRIPTION' | 'BOOST'; detail: string; amount: number; paidAt: string }[]
+  reviews: ReviewView[]
 }
 
 export interface Me {
@@ -495,6 +521,10 @@ export const startBooking = (slug: string, guestName: string, stay: QuoteRequest
 export const getBooking = (ref: string) => request<Booking>(`/api/bookings/${encodeURIComponent(ref)}`)
 export const retryBookingPayment = (ref: string) =>
   request<Started>(`/api/bookings/${encodeURIComponent(ref)}/pay`, { method: 'POST' })
+export const getReviews = (slug: string, page = 0) =>
+  request<PublicReview[]>(`/api/properties/${encodeURIComponent(slug)}/reviews?page=${page}`)
+export const writeReview = (ref: string, rating: number, body: string) =>
+  request<void>(`/api/bookings/${encodeURIComponent(ref)}/review`, post({ rating, body }))
 export const cancelBooking = (ref: string) =>
   request<Booking>(`/api/bookings/${encodeURIComponent(ref)}/cancel`, { method: 'POST' })
 
@@ -577,6 +607,8 @@ export const hostDeclineBooking = (token: string, ref: string, reason: string) =
   request<Booking>(`${hostPath(token)}/bookings/${encodeURIComponent(ref)}/decline`, post({ reason }))
 export const hostClaimDeposit = (token: string, ref: string, amount: number, reason: string) =>
   request<Booking>(`${hostPath(token)}/bookings/${encodeURIComponent(ref)}/deposit-claim`, post({ amount, reason }))
+export const hostReplyReview = (token: string, ref: string, reply: string) =>
+  request<void>(`${hostPath(token)}/reviews/${encodeURIComponent(ref)}/reply`, post({ reply }))
 export const hostCancelBooking = (token: string, ref: string, reason: string) =>
   request<Booking>(`${hostPath(token)}/bookings/${encodeURIComponent(ref)}/cancel`, post({ reason }))
 
@@ -604,6 +636,9 @@ export const adminRefund = (auth: string, ref: string, reason: string) =>
   request<Booking>(`/api/admin/bookings/${encodeURIComponent(ref)}/refund`, post({ reason }), auth)
 export const adminSettleDeposit = (auth: string, ref: string, keep: number) =>
   request<Booking>(`/api/admin/bookings/${encodeURIComponent(ref)}/deposit`, post({ keep }), auth)
+export const adminReviews = (auth: string) => request<ReviewView[]>('/api/admin/reviews', {}, auth)
+export const adminHideReview = (auth: string, ref: string, hidden: boolean) =>
+  request<void>(`/api/admin/reviews/${encodeURIComponent(ref)}/hidden`, post({ hidden }), auth)
 export const adminPayoutPaid = (auth: string, ref: string) =>
   request<Booking>(`/api/admin/bookings/${encodeURIComponent(ref)}/payout-paid`, { method: 'POST' }, auth)
 export const adminGuests = (auth: string) => request<GuestSummary[]>('/api/admin/guests', {}, auth)

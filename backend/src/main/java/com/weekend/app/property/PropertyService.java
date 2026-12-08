@@ -76,7 +76,7 @@ public class PropertyService {
                 p.photoUrls(), p.dayUsePriceMin(), p.dayUsePriceMax(), p.nightPriceMin(), p.nightPriceMax(),
                 p.baseGuests(), p.extraGuestPrice(), p.instantBook(), p.securityDeposit(),
                 p.hostName(), p.hostPhone(), p.hostToken(), p.status(), p.verifiedAt(), p.createdAt(),
-                p.updatedAt(), plan, until, p.boostedUntil(), p.demo());
+                p.updatedAt(), plan, until, p.boostedUntil(), p.demo(), p.ratingCount(), p.ratingSum());
     }
 
     String uniqueSlug(String name, String area) {
@@ -96,7 +96,7 @@ public class PropertyService {
                 f.bedrooms(), f.hasPool(), clean(f.amenities()), clean(f.photoUrls()), f.dayUsePriceMin(),
                 f.dayUsePriceMax(), f.nightPriceMin(), f.nightPriceMax(), f.baseGuests(), f.extraGuestPrice(),
                 f.instantBook() == null || f.instantBook(), f.securityDeposit(), f.hostName().trim(), phone, token,
-                status, null, null, null, Plan.NONE, null, null, false);
+                status, null, null, null, Plan.NONE, null, null, false, 0, 0);
     }
 
     private static String nullToEmpty(String s) {

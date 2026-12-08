@@ -175,6 +175,47 @@ class BookingOptionsTest extends IntegrationTestBase {
         assertThat(jdbc.sql("SELECT amount FROM refunds").query(Integer.class).single()).isEqualTo(3000);
     }
 
+    @Test
+    void onlyGuestsWhoStayedCanReviewOnce() throws Exception {
+        JsonNode p = goLive(createProperty("Green Valley", "Chhattarpur", 40));
+        String slug = p.get("slug").asText();
+        String host = p.get("hostToken").asText();
+        String token = login("9876520005");
+        JsonNode a = book(token, slug, dayUse(today.plusDays(3)), null);
+        String ref = a.get("reference").asText();
+        demoPay(a.get("paymentReference").asText(), true);
+        String review = "{\"rating\":5,\"body\":\"Lovely lawn, very helpful caretaker.\"}";
+
+        // Not before the stay.
+        mvc.perform(post("/api/bookings/" + ref + "/review").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content(review)).andExpect(status().isBadRequest());
+        jdbc.sql("UPDATE bookings SET start_date = :d").param("d", today.minusDays(2)).update();
+        mvc.perform(get("/api/bookings/" + ref).header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.canReview").value(true));
+        // Someone else can't review this stay.
+        mvc.perform(post("/api/bookings/" + ref + "/review").header("Authorization", "Bearer " + login("9876520006"))
+                .contentType(MediaType.APPLICATION_JSON).content(review)).andExpect(status().isNotFound());
+        mvc.perform(post("/api/bookings/" + ref + "/review").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content(review)).andExpect(status().isCreated());
+        mvc.perform(post("/api/bookings/" + ref + "/review").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content(review)).andExpect(status().isConflict());
+
+        mvc.perform(get("/api/properties/" + slug))
+                .andExpect(jsonPath("$.rating").value(5.0)).andExpect(jsonPath("$.reviewCount").value(1));
+        mvc.perform(post("/api/host/" + host + "/reviews/" + ref + "/reply").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reply\":\"Thank you, come again!\"}")).andExpect(status().isOk());
+        mvc.perform(get("/api/properties/" + slug + "/reviews"))
+                .andExpect(jsonPath("$[0].guestFirstName").value("Priya"))
+                .andExpect(jsonPath("$[0].hostReply").value("Thank you, come again!"))
+                .andExpect(jsonPath("$[0].guestPhone").doesNotExist());
+
+        // The team can hide a review; it then stops counting.
+        mvc.perform(admin(post("/api/admin/reviews/" + ref + "/hidden")).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"hidden\":true}")).andExpect(status().isOk());
+        mvc.perform(get("/api/properties/" + slug)).andExpect(jsonPath("$.reviewCount").value(0));
+        mvc.perform(get("/api/properties/" + slug + "/reviews")).andExpect(jsonPath("$.length()").value(0));
+    }
+
     private Map<String, Object> dayUse(LocalDate d) {
         return Map.of("slotType", "DAY_USE", "startDate", d.toString(), "guests", 10);
     }

@@ -8,14 +8,17 @@ import {
   getBlockedDates,
   getProperty,
   getQuote,
+  getReviews,
   type Addon,
   type BookingSlot,
   type Channel,
   type LeadResponse,
   type PublicProperty,
+  type PublicReview,
   type Quote,
   type SlotType,
 } from '../api'
+import { Stars } from '../components/Stars'
 import { Icon, amenityIcon } from '../components/Icon'
 import { Scenery } from '../components/Photos'
 import { useSite } from '../site'
@@ -92,6 +95,12 @@ export function PropertyPage() {
             <span className="verified">
               <Icon name="shield" size={16} /> Verified by our team
             </span>
+          </>
+        )}
+        {p.rating != null && (
+          <>
+            <span className="dot-sep">·</span>
+            <a href="#reviews" className="stars-inline">★ {p.rating.toFixed(1)} · {p.reviewCount} review{p.reviewCount === 1 ? '' : 's'}</a>
           </>
         )}
         {p.demo && <span className="badge badge-muted">Sample listing</span>}
@@ -236,6 +245,8 @@ export function PropertyPage() {
               For bookings paid on the site. The protection fee is kept when you cancel. <Link to="/how-it-works#cancellation">Details</Link>
             </p>
           </section>
+
+          <Reviews slug={p.slug} rating={p.rating} count={p.reviewCount} />
 
           {p.houseRules && (
             <section className="section">
@@ -599,5 +610,58 @@ function ContactForm({ property, blocked, initialDate, initialGuests }: FormProp
         </div>
       )}
     </>
+  )
+}
+
+/** Reviews from guests who booked and stayed. */
+function Reviews({ slug, rating, count }: { slug: string; rating?: number; count: number }) {
+  const [reviews, setReviews] = useState<PublicReview[]>([])
+  const [page, setPage] = useState(0)
+  const [more, setMore] = useState(false)
+
+  useEffect(() => {
+    if (count === 0) return
+    getReviews(slug, page)
+      .then((r) => {
+        setReviews((old) => (page === 0 ? r : [...old, ...r]))
+        setMore(r.length === 20)
+      })
+      .catch(() => setMore(false))
+  }, [slug, page, count])
+
+  if (count === 0 || rating == null) return null
+  return (
+    <section className="section" id="reviews">
+      <h2 className="rating-summary">
+        <Stars value={rating} /> {rating.toFixed(1)} · {count} review{count === 1 ? '' : 's'}
+      </h2>
+      <p className="muted small">Only guests who booked and stayed here can leave a review.</p>
+      <ul className="review-list">
+        {reviews.map((r, i) => (
+          <li key={i}>
+            <div className="review-head">
+              <span className="avatar">{r.guestFirstName.slice(0, 1).toUpperCase()}</span>
+              <div>
+                <strong>{r.guestFirstName}</strong>
+                <div className="muted small">{r.stayedIn}</div>
+              </div>
+            </div>
+            <Stars value={r.rating} size={14} />
+            {r.body && <p className="prewrap">{r.body}</p>}
+            {r.hostReply && (
+              <div className="review-reply small">
+                <strong>Host’s reply</strong>
+                <p className="prewrap">{r.hostReply}</p>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      {more && (
+        <button type="button" className="btn btn-outline" onClick={() => setPage((n) => n + 1)}>
+          Show more reviews
+        </button>
+      )}
+    </section>
   )
 }

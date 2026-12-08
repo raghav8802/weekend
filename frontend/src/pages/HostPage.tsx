@@ -12,6 +12,7 @@ import {
   hostCancelBooking,
   hostClaimDeposit,
   hostDeclineBooking,
+  hostReplyReview,
   hostDeleteSpecialPrice,
   hostSaveSpecialPrice,
   hostSpecialPrices,
@@ -23,13 +24,15 @@ import {
   type Booking,
   type HostView,
   type Lead,
+  type ReviewView,
 } from '../api'
+import { Stars } from '../components/Stars'
 import { Icon } from '../components/Icon'
 import { SpecialPrices } from '../components/SpecialPrices'
 import { useSite } from '../site'
 import { inr, prettyDate, prettyDateTime, slotLabel, todayInIndia } from '../format'
 
-type Tab = 'overview' | 'bookings' | 'enquiries' | 'calendar' | 'addons' | 'plan'
+type Tab = 'overview' | 'bookings' | 'enquiries' | 'reviews' | 'calendar' | 'addons' | 'plan'
 
 const planName = { NONE: 'No plan', FOUNDING: 'Founding host (free)', MONTHLY: 'Monthly', YEARLY: 'Yearly' }
 
@@ -137,6 +140,7 @@ export function HostPage() {
     ['enquiries', `Enquiries${leads.length ? ` (${leads.length})` : ''}`],
     ['calendar', 'Calendar'],
     ['addons', 'Add-ons'],
+    ['reviews', `Reviews${view.reviews.length ? ` (${view.reviews.length})` : ''}`],
     ['plan', 'Plan & boost'],
   ]
 
@@ -283,6 +287,22 @@ export function HostPage() {
             onUpdate={async (id, a) => { await updateAddon(token, id, a); load() }}
             onDelete={async (id) => { await deleteAddon(token, id); load() }}
           />
+        </section>
+      )}
+
+      {tab === 'reviews' && (
+        <section className="panel">
+          <h2>Reviews</h2>
+          <p className="muted small">Guests who stayed can review within 30 days. You can reply once to each review; your reply is public.</p>
+          {view.reviews.length === 0 ? (
+            <p className="muted">No reviews yet. Guests get a reminder the day after their stay.</p>
+          ) : (
+            <ul className="review-list">
+              {view.reviews.map((r) => (
+                <HostReview key={r.bookingReference} r={r} token={token} onDone={(m) => { setNotice(m); load() }} />
+              ))}
+            </ul>
+          )}
         </section>
       )}
 
@@ -547,5 +567,44 @@ function BlockForm({ onSave }: { onSave: (from: string, to: string, note?: strin
       <button type="submit" className="btn btn-brand">Block</button>
       {error && <p className="alert alert-error">{error}</p>}
     </form>
+  )
+}
+
+function HostReview({ r, token, onDone }: { r: ReviewView; token: string; onDone: (msg: string) => void }) {
+  const [reply, setReply] = useState('')
+  const [open, setOpen] = useState(false)
+  return (
+    <li>
+      <div className="review-head">
+        <span className="avatar">{r.guestName.slice(0, 1).toUpperCase()}</span>
+        <div>
+          <strong>{r.guestName}</strong>
+          <div className="muted small">{prettyDate(r.stayedOn)} · {r.bookingReference}{r.hidden ? ' · hidden by our team' : ''}</div>
+        </div>
+      </div>
+      <Stars value={r.rating} size={14} />
+      {r.body && <p className="prewrap">{r.body}</p>}
+      {r.hostReply ? (
+        <div className="review-reply small"><strong>Your reply</strong><p className="prewrap">{r.hostReply}</p></div>
+      ) : open ? (
+        <form
+          className="stack"
+          onSubmit={async (e) => {
+            e.preventDefault()
+            try {
+              await hostReplyReview(token, r.bookingReference, reply)
+              onDone('Reply posted.')
+            } catch (err) {
+              onDone(err instanceof Error ? err.message : 'Could not post the reply')
+            }
+          }}
+        >
+          <textarea rows={3} maxLength={1000} value={reply} onChange={(e) => setReply(e.target.value)} required placeholder="Thank the guest, or explain politely." />
+          <button type="submit" className="btn btn-sm btn-brand">Post reply</button>
+        </form>
+      ) : (
+        <button type="button" className="link-btn" onClick={() => setOpen(true)}>Reply</button>
+      )}
+    </li>
   )
 }

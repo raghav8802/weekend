@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { ApiError, cancelBooking, getBooking, retryBookingPayment, type Booking } from '../api'
+import { ApiError, cancelBooking, getBooking, retryBookingPayment, writeReview, type Booking } from '../api'
+import { Stars } from '../components/Stars'
 import { Icon } from '../components/Icon'
 import { Scenery } from '../components/Photos'
 import { useSite } from '../site'
@@ -236,7 +237,15 @@ export function BookingPage() {
             </section>
           )}
 
-          {b.status === 'CONFIRMED' && (
+          {b.canReview && <ReviewForm b={b} onDone={(msg) => { setNotice(msg); load() }} />}
+          {b.myRating != null && (
+            <section className="panel">
+              <h2>Your review</h2>
+              <p><Stars value={b.myRating} /> Thanks for helping other guests choose.</p>
+            </section>
+          )}
+
+          {b.status === 'CONFIRMED' && b.myRating == null && !b.canReview && (
             <section className="panel safety">
               <Icon name="shield" size={22} />
               <p>
@@ -266,5 +275,44 @@ export function BookingPage() {
         </aside>
       </div>
     </div>
+  )
+}
+
+function ReviewForm({ b, onDone }: { b: Booking; onDone: (msg: string) => void }) {
+  const [rating, setRating] = useState(0)
+  const [body, setBody] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!rating) {
+      setError('Choose 1 to 5 stars.')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      await writeReview(b.reference, rating, body.trim())
+      onDone('Thanks! Your review is live on the listing.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save your review')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form className="panel stack" id="review" onSubmit={submit}>
+      <h2>How was {b.propertyName}?</h2>
+      <Stars value={rating} onChange={setRating} size={32} />
+      <label className="field">
+        <span>Tell other guests about it <span className="muted">(optional)</span></span>
+        <textarea rows={4} maxLength={2000} value={body} onChange={(e) => setBody(e.target.value)} placeholder="The place, the host, the food, anything that stood out." />
+      </label>
+      {error && <p className="alert alert-error">{error}</p>}
+      <button type="submit" className="btn btn-brand" disabled={busy}>{busy ? 'Saving…' : 'Post review'}</button>
+      <p className="muted small">Your first name and the month you stayed are shown with it.</p>
+    </form>
   )
 }

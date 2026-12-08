@@ -68,11 +68,14 @@ public class BookingService implements PaymentHandler {
     private final PaymentService payments;
     private final AppProperties props;
     private final BookingMessages messages;
+    private final com.weekend.app.review.ReviewService reviews;
 
     public BookingService(BookingRepository bookings, AddonRepository addons, PropertyRepository properties,
                           AvailabilityRepository availability, PaymentRepository paymentRecords,
                           @org.springframework.context.annotation.Lazy PaymentService payments, AppProperties props,
-                          PriceService prices, BookingMessages messages) {
+                          PriceService prices, BookingMessages messages,
+                          com.weekend.app.review.ReviewService reviews) {
+        this.reviews = reviews;
         this.prices = prices;
         this.bookings = bookings;
         this.addons = addons;
@@ -126,7 +129,7 @@ public class BookingService implements PaymentHandler {
                               OffsetDateTime createdAt, int deposit, String depositStatus, int depositKept,
                               String depositClaim, String payPlan, int amountPaid, int balanceDue,
                               LocalDate balanceDueOn, OffsetDateTime requestExpiresAt, String guestNote,
-                              boolean canClaimDeposit) {
+                              boolean canClaimDeposit, Integer myRating, boolean canReview) {
     }
 
     public enum Audience {
@@ -522,7 +525,9 @@ public class BookingService implements PaymentHandler {
                 b.startDate().minusDays(FULL_REFUND_DAYS), b.startDate().minusDays(HALF_REFUND_DAYS),
                 pending, b.createdAt(), b.deposit(), b.depositStatus(), b.depositKept(), b.depositClaim(),
                 b.payPlan(), who == Audience.HOST ? 0 : b.amountPaid(), b.balanceDue(), b.balanceDueOn(),
-                b.requestExpiresAt(), b.guestNote(), who == Audience.HOST && canClaimDeposit(b, today()));
+                b.requestExpiresAt(), b.guestNote(), who == Audience.HOST && canClaimDeposit(b, today()),
+                guest ? reviews.find(b.id()).map(com.weekend.app.review.Review::rating).orElse(null) : null,
+                guest && reviews.canWrite(b, today()));
     }
 
     // ---------- Pricing ----------

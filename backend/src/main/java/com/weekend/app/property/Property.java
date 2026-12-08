@@ -39,7 +39,9 @@ public record Property(
         Plan plan,
         LocalDate planUntil,
         OffsetDateTime boostedUntil,
-        boolean demo) {
+        boolean demo,
+        int ratingCount,
+        int ratingSum) {
 
     /** Guests see a farmhouse only when the team has verified it and its plan is active. */
     public boolean isListed(LocalDate today) {
@@ -55,6 +57,11 @@ public record Property(
         java.time.DayOfWeek d = day.getDayOfWeek();
         return night ? d == java.time.DayOfWeek.FRIDAY || d == java.time.DayOfWeek.SATURDAY
                 : d == java.time.DayOfWeek.SATURDAY || d == java.time.DayOfWeek.SUNDAY;
+    }
+
+    /** Average stars to one decimal, or null before the first review. */
+    public Double rating() {
+        return ratingCount == 0 ? null : Math.round(ratingSum * 10.0 / ratingCount) / 10.0;
     }
 
     public String hostFirstName() {

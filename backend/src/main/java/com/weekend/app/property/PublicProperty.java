@@ -25,13 +25,15 @@ public record PublicProperty(
         String hostFirstName,
         boolean verified,
         boolean featured,
-        boolean demo) {
+        boolean demo,
+        Double rating,
+        int reviewCount) {
 
     public static PublicProperty from(Property p) {
         return new PublicProperty(p.slug(), p.name(), p.area(), p.description(), p.houseRules(),
                 p.maxGuests(), p.bedrooms(), p.hasPool(), p.amenities(), p.photoUrls(),
                 p.dayUsePriceMin(), p.dayUsePriceMax(), p.nightPriceMin(), p.nightPriceMax(),
                 p.baseGuests(), p.extraGuestPrice(), p.instantBook(), p.securityDeposit(),
-                p.hostFirstName(), p.verifiedAt() != null, p.isFeatured(), p.demo());
+                p.hostFirstName(), p.verifiedAt() != null, p.isFeatured(), p.demo(), p.rating(), p.ratingCount());
     }
 }

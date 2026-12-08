@@ -229,7 +229,9 @@ public class PropertyRepository {
                 Plan.valueOf(rs.getString("plan")),
                 rs.getObject("plan_until", LocalDate.class),
                 rs.getObject("boosted_until", OffsetDateTime.class),
-                rs.getBoolean("is_demo"));
+                rs.getBoolean("is_demo"),
+                rs.getInt("rating_count"),
+                rs.getInt("rating_sum"));
     }
 
     private static List<String> strings(Array array) throws SQLException {
