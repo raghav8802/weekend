@@ -19,6 +19,7 @@ export function PropertyCard({ p, query }: { p: PublicProperty; query?: string }
       <div className="card-media">
         <CardPhotos urls={p.photoUrls} seed={p.slug} alt={p.name} />
         <div className="card-tags">
+          {p.featured && <span className="tag tag-featured">Featured</span>}
           {p.verified && <span className="tag">Verified</span>}
           {p.hasPool && <span className="tag">Pool</span>}
         </div>

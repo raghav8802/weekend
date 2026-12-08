@@ -19,6 +19,14 @@ services:
         value: admin
       - key: BRAND_NAME
         value: Weekend
+      # Demo mode: sample farmhouses, on-screen login codes, test payments.
+      # Set all three to "false" once SMS and Razorpay are connected (see README, "Before real guests use it").
+      - key: DEMO_DATA
+        value: "true"
+      - key: DEMO_OTP
+        value: "true"
+      - key: DEMO_PAYMENTS
+        value: "true"
       # Use the guest's real IP for the enquiry rate limit behind Render's proxy.
       - key: SERVER_FORWARD_HEADERS_STRATEGY
         value: native

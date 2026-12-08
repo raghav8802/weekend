@@ -1,0 +1,338 @@
+// App-wide state: site settings, the logged-in guest, and the checkout dialog.
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  demoCompletePayment,
+  getConfig,
+  getMe,
+  logoutSession,
+  sendLoginCode,
+  setSessionToken,
+  verifyLoginCode,
+  ApiError,
+  type Checkout,
+  type Me,
+  type SiteConfig,
+} from './api'
+import { Modal } from './components/Modal'
+import { Icon } from './components/Icon'
+import { inr } from './format'
+
+const TOKEN_KEY = 'weekend-session'
+
+function readToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY)
+  } catch {
+    return null
+  }
+}
+
+function writeToken(token: string | null) {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token)
+    else localStorage.removeItem(TOKEN_KEY)
+  } catch {
+    // Private mode: the login lasts until the tab closes.
+  }
+}
+
+interface Site {
+  config: SiteConfig | null
+  me: Me | null
+  /** True once we know whether the visitor is logged in. */
+  ready: boolean
+  refreshMe: () => Promise<void>
+  /** Opens the login dialog if needed. Resolves true once logged in. */
+  ensureLogin: (reason?: string) => Promise<boolean>
+  logout: () => Promise<void>
+  /** Opens the checkout for a payment. Resolves true if it was paid. */
+  pay: (checkout: Checkout) => Promise<boolean>
+}
+
+const SiteContext = createContext<Site | null>(null)
+
+export function useSite(): Site {
+  const site = useContext(SiteContext)
+  if (!site) throw new Error('useSite outside SiteProvider')
+  return site
+}
+
+// Set the token before the first render so the first API calls already carry it.
+setSessionToken(readToken())
+
+export function SiteProvider({ children }: { children: React.ReactNode }) {
+  const [config, setConfig] = useState<SiteConfig | null>(null)
+  const [me, setMe] = useState<Me | null>(null)
+  const [ready, setReady] = useState(() => readToken() === null)
+  const [login, setLogin] = useState<{ reason?: string } | null>(null)
+  const [checkout, setCheckout] = useState<Checkout | null>(null)
+  const loginDone = useRef<((ok: boolean) => void) | null>(null)
+  const payDone = useRef<((ok: boolean) => void) | null>(null)
+
+  useEffect(() => {
+    getConfig().then(setConfig).catch(() => setConfig(null))
+  }, [])
+
+  const refreshMe = useCallback(async () => {
+    try {
+      setMe(await getMe())
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        setSessionToken(null)
+        writeToken(null)
+        setMe(null)
+      }
+    } finally {
+      setReady(true)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (readToken()) refreshMe()
+  }, [refreshMe])
+
+  const ensureLogin = useCallback(
+    (reason?: string) => {
+      if (me) return Promise.resolve(true)
+      setLogin({ reason })
+      return new Promise<boolean>((resolve) => {
+        loginDone.current = resolve
+      })
+    },
+    [me],
+  )
+
+  const logout = useCallback(async () => {
+    try {
+      await logoutSession()
+    } catch {
+      // Already gone on the server.
+    }
+    setSessionToken(null)
+    writeToken(null)
+    setMe(null)
+  }, [])
+
+  const pay = useCallback((c: Checkout) => {
+    setCheckout(c)
+    return new Promise<boolean>((resolve) => {
+      payDone.current = resolve
+    })
+  }, [])
+
+  const site = useMemo(
+    () => ({ config, me, ready, refreshMe, ensureLogin, logout, pay }),
+    [config, me, ready, refreshMe, ensureLogin, logout, pay],
+  )
+
+  return (
+    <SiteContext.Provider value={site}>
+      {children}
+      {login && (
+        <LoginDialog
+          reason={login.reason}
+          onDone={(m, token) => {
+            setSessionToken(token)
+            writeToken(token)
+            setMe(m)
+            setLogin(null)
+            loginDone.current?.(true)
+          }}
+          onClose={() => {
+            setLogin(null)
+            loginDone.current?.(false)
+          }}
+        />
+      )}
+      {checkout && (
+        <CheckoutDialog
+          checkout={checkout}
+          demo={config?.demo.payments ?? true}
+          onClose={(paid) => {
+            setCheckout(null)
+            payDone.current?.(paid)
+          }}
+        />
+      )}
+    </SiteContext.Provider>
+  )
+}
+
+function LoginDialog({
+  reason,
+  onDone,
+  onClose,
+}: {
+  reason?: string
+  onDone: (me: Me, token: string) => void
+  onClose: () => void
+}) {
+  const [step, setStep] = useState<'phone' | 'code'>('phone')
+  const [phone, setPhone] = useState('')
+  const [code, setCode] = useState('')
+  const [demoCode, setDemoCode] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function send(e: React.FormEvent) {
+    e.preventDefault()
+    setError(null)
+    setBusy(true)
+    try {
+      const res = await sendLoginCode(phone)
+      setDemoCode(res.demoCode ?? null)
+      setStep('code')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send the code')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function verify(e: React.FormEvent) {
+    e.preventDefault()
+    setError(null)
+    setBusy(true)
+    try {
+      const res = await verifyLoginCode(phone, code)
+      onDone(res.me, res.token)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not log in')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal title="Log in or sign up" onClose={onClose}>
+      {reason && <p className="muted">{reason}</p>}
+      {step === 'phone' ? (
+        <form onSubmit={send} className="stack">
+          <label className="field">
+            <span>Mobile number</span>
+            <div className="phone-input">
+              <span>+91</span>
+              <input
+                inputMode="tel"
+                autoComplete="tel-national"
+                placeholder="98xxx xxxxx"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                required
+                maxLength={16}
+              />
+            </div>
+          </label>
+          <p className="muted small">We’ll send a 6-digit code by SMS. Your number is never shown to hosts.</p>
+          {error && <p className="alert alert-error">{error}</p>}
+          <button type="submit" className="btn btn-brand btn-block btn-lg" disabled={busy}>
+            {busy ? 'Sending…' : 'Continue'}
+          </button>
+        </form>
+      ) : (
+        <form onSubmit={verify} className="stack">
+          <p>
+            Enter the code sent to <strong>+91 {phone.replace(/\D/g, '').slice(-10)}</strong>{' '}
+            <button type="button" className="link-btn" onClick={() => setStep('phone')}>
+              Change
+            </button>
+          </p>
+          {demoCode && (
+            <p className="alert alert-info">
+              <Icon name="info" size={16} /> Demo mode: no SMS is sent. Your code is <strong className="mono">{demoCode}</strong>
+            </p>
+          )}
+          <label className="field">
+            <span>6-digit code</span>
+            <input
+              className="otp-input"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+              required
+            />
+          </label>
+          {error && <p className="alert alert-error">{error}</p>}
+          <button type="submit" className="btn btn-brand btn-block btn-lg" disabled={busy || code.length !== 6}>
+            {busy ? 'Checking…' : 'Log in'}
+          </button>
+        </form>
+      )}
+    </Modal>
+  )
+}
+
+function CheckoutDialog({
+  checkout,
+  demo,
+  onClose,
+}: {
+  checkout: Checkout
+  demo: boolean
+  onClose: (paid: boolean) => void
+}) {
+  const [busy, setBusy] = useState<'pay' | 'fail' | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [method, setMethod] = useState<'upi' | 'card' | 'netbanking'>('upi')
+
+  async function complete(success: boolean) {
+    setBusy(success ? 'pay' : 'fail')
+    setError(null)
+    try {
+      const res = await demoCompletePayment(checkout.paymentReference, success)
+      if (res.status === 'PAID') onClose(true)
+      else if (res.status === 'REFUNDED') {
+        setError('Someone else booked these dates a moment ago. Your payment has been refunded in full.')
+      } else setError('The payment did not go through. No money was taken. Try again.')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Payment failed')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <Modal title="Checkout" onClose={() => onClose(false)}>
+      <div className="checkout">
+        <div className="checkout-amount">
+          <span className="muted">{checkout.description}</span>
+          <strong>{inr(checkout.amount)}</strong>
+        </div>
+        <div className="segmented checkout-methods" role="radiogroup" aria-label="Payment method">
+          {(
+            [
+              ['upi', 'UPI'],
+              ['card', 'Card'],
+              ['netbanking', 'Net banking'],
+            ] as const
+          ).map(([id, label]) => (
+            <button key={id} type="button" role="radio" aria-checked={method === id} className={method === id ? 'active' : ''} onClick={() => setMethod(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {demo ? (
+          <p className="alert alert-info">
+            <Icon name="info" size={16} /> Test checkout: no money moves. In the live version this opens Razorpay for {method === 'upi' ? 'UPI apps like GPay and PhonePe' : method === 'card' ? 'debit and credit cards' : 'net banking'}.
+          </p>
+        ) : (
+          <p className="muted small">You’ll be taken to our payment partner to finish.</p>
+        )}
+        {error && <p className="alert alert-error">{error}</p>}
+        <button type="button" className="btn btn-brand btn-block btn-lg" disabled={busy !== null} onClick={() => complete(true)}>
+          <Icon name="shield" size={18} /> {busy === 'pay' ? 'Paying…' : `Pay ${inr(checkout.amount)}`}
+        </button>
+        {demo && (
+          <button type="button" className="btn btn-ghost btn-block" disabled={busy !== null} onClick={() => complete(false)}>
+            Simulate a failed payment
+          </button>
+        )}
+        <p className="muted small center">
+          <Icon name="lock" size={14} /> Payments are encrypted. We never see your card or UPI PIN.
+        </p>
+      </div>
+    </Modal>
+  )
+}

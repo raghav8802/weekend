@@ -12,6 +12,7 @@ public record AvailabilityBlock(
         LocalDate endDate,
         BlockSource source,
         UUID leadId,
+        UUID bookingId,
         String note,
         OffsetDateTime createdAt) {
 
@@ -24,6 +25,8 @@ public record AvailabilityBlock(
         /** Host blocked the dates (offline booking, maintenance, family use). */
         HOST_BLOCKED,
         /** Host confirmed that a lead from us became a booking. */
-        DIRECT_CONFIRMED
+        DIRECT_CONFIRMED,
+        /** Guest booked and paid on the platform. */
+        PLATFORM_BOOKING
     }
 }

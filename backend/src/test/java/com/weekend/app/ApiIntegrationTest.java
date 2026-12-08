@@ -31,7 +31,11 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
         "app.admin.username=admin",
         "app.admin.password=secret",
         "app.leads.max-per-hour-per-ip=5",
-        "app.brand-name=Weekend"
+        "app.brand-name=Weekend",
+        "app.demo.seed=false",
+        "app.demo.otp-on-screen=true",
+        "app.demo.payments=true",
+        "app.pricing.free-contacts-per-month=3"
 })
 @AutoConfigureMockMvc
 class ApiIntegrationTest {
@@ -49,7 +53,10 @@ class ApiIntegrationTest {
 
     @BeforeEach
     void clean() {
-        jdbc.sql("TRUNCATE availability_blocks, leads, properties CASCADE").update();
+        jdbc.sql("""
+                TRUNCATE availability_blocks, leads, properties, guests, sessions, otp_codes, payments, bookings,
+                    booking_addons, addons, host_applications CASCADE
+                """).update();
         rateLimiter.reset();
     }
 
@@ -276,7 +283,242 @@ class ApiIntegrationTest {
         mvc.perform(get("/api/host/" + oldToken)).andExpect(status().isNotFound());
     }
 
+    // --- accounts, contacts, bookings, plans ---
+
+    @Test
+    void contactsNeedLoginAndWrongCodesAreRefused() throws Exception {
+        String slug = goLive(createProperty("Green Valley", "Chhattarpur", 40)).get("slug").asText();
+        mvc.perform(post("/api/properties/" + slug + "/leads").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(leadBody(today.plusDays(3)))))
+                .andExpect(status().isUnauthorized());
+
+        mvc.perform(post("/api/auth/code").contentType(MediaType.APPLICATION_JSON).content("{\"phone\":\"12345\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/auth/code").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"9876511111\"}"))
+                .andExpect(jsonPath("$.demoCode").exists());
+        mvc.perform(post("/api/auth/verify").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"9876511111\",\"code\":\"000000x\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/me").header("Authorization", "Bearer nonsense")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void freeContactsRunOutThenAPackAddsTen() throws Exception {
+        String token = login("9876522222");
+        String[] slugs = new String[5];
+        for (int i = 0; i < 5; i++) {
+            slugs[i] = goLive(createProperty("Farm " + i, "Chhattarpur", 40)).get("slug").asText();
+        }
+        // 3 free contacts (the test limit); asking the same farmhouse again is free.
+        for (int i = 0; i < 3; i++) {
+            contact(token, slugs[i]).andExpect(status().isCreated()).andExpect(jsonPath("$.charge").value("FREE"));
+        }
+        contact(token, slugs[0]).andExpect(status().isCreated()).andExpect(jsonPath("$.charge").value("REPEAT"));
+        contact(token, slugs[3]).andExpect(status().isPaymentRequired());
+
+        String pay = json.readTree(mvc.perform(post("/api/me/contact-pack").header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.amount").value(99))
+                .andReturn().getResponse().getContentAsString()).get("paymentReference").asText();
+        demoPay(pay, true).andExpect(jsonPath("$.status").value("PAID"));
+        // Paying twice changes nothing.
+        demoPay(pay, true);
+        mvc.perform(get("/api/me").header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.contacts.credits").value(10))
+                .andExpect(jsonPath("$.contacts.freeUsed").value(3));
+        contact(token, slugs[3]).andExpect(status().isCreated()).andExpect(jsonPath("$.charge").value("CREDIT"));
+        mvc.perform(get("/api/me/contacts").header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.length()").value(5))
+                .andExpect(jsonPath("$[0].hostPhone").value("919812345678"));
+    }
+
+    @Test
+    void protectedBookingPaysBlocksAndRefundsByPolicy() throws Exception {
+        JsonNode p = goLive(createProperty("Green Valley", "Chhattarpur", 40));
+        String slug = p.get("slug").asText();
+        String hostToken = p.get("hostToken").asText();
+        String addonId = json.readTree(mvc.perform(post("/api/host/" + hostToken + "/addons")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Veg buffet\",\"price\":500,\"unit\":\"PER_GUEST\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("id").asText();
+
+        LocalDate start = today.plusDays(10);
+        Map<String, Object> stay = Map.of("slotType", "NIGHT", "startDate", start.toString(), "nights", 2,
+                "guests", 20, "addons", java.util.List.of(Map.of("addonId", addonId)));
+        // Rent 2 x 20,000; buffet 20 x 500; fee 5% of rent = 2,000; GST 18% of fee = 360.
+        mvc.perform(post("/api/properties/" + slug + "/quote").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(stay)))
+                .andExpect(jsonPath("$.rent").value(40000))
+                .andExpect(jsonPath("$.addonsTotal").value(10000))
+                .andExpect(jsonPath("$.fee").value(2000))
+                .andExpect(jsonPath("$.feeGst").value(360))
+                .andExpect(jsonPath("$.total").value(52360));
+
+        String token = login("9876533333");
+        JsonNode started = startBooking(token, slug, stay);
+        String ref = started.get("reference").asText();
+        demoPay(started.get("paymentReference").asText(), false).andExpect(jsonPath("$.status").value("FAILED"));
+        mvc.perform(get("/api/bookings/" + ref).header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.status").value("PENDING_PAYMENT"));
+        String retry = json.readTree(mvc.perform(post("/api/bookings/" + ref + "/pay")
+                .header("Authorization", "Bearer " + token)).andReturn().getResponse().getContentAsString())
+                .get("paymentReference").asText();
+        demoPay(retry, true);
+
+        mvc.perform(get("/api/bookings/" + ref).header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.hostPhone").value("919812345678"))
+                .andExpect(jsonPath("$.refundIfCancelledNow").value(50000));
+        // The dates are now taken for everyone.
+        mvc.perform(get("/api/properties").param("date", start.plusDays(1).toString()))
+                .andExpect(jsonPath("$.length()").value(0));
+        // Another guest can't see the booking.
+        mvc.perform(get("/api/bookings/" + ref).header("Authorization", "Bearer " + login("9876544444")))
+                .andExpect(status().isNotFound());
+        // The host sees it with the guest's number and their payout (rent + add-ons - 12% of add-ons).
+        mvc.perform(get("/api/host/" + hostToken))
+                .andExpect(jsonPath("$.bookings[0].reference").value(ref))
+                .andExpect(jsonPath("$.bookings[0].guestPhone").value("919876533333"))
+                .andExpect(jsonPath("$.bookings[0].payoutAmount").value(48800))
+                .andExpect(jsonPath("$.bookings[0].fee").doesNotExist());
+
+        // Cancelling 10 days ahead refunds rent and add-ons; the fee is kept.
+        mvc.perform(post("/api/bookings/" + ref + "/cancel").header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.refundAmount").value(50000));
+        mvc.perform(get("/api/properties").param("date", start.plusDays(1).toString()))
+                .andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(admin(get("/api/admin/revenue")))
+                .andExpect(jsonPath("$.thisMonth.streams[4].key").value("PROTECTION_FEE"))
+                .andExpect(jsonPath("$.thisMonth.streams[4].gross").value(2360))
+                .andExpect(jsonPath("$.thisMonth.streams[5].gross").value(0));
+    }
+
+    @Test
+    void hostCancellationAndTeamGuaranteeRefundEverything() throws Exception {
+        JsonNode p = goLive(createProperty("Green Valley", "Chhattarpur", 40));
+        String slug = p.get("slug").asText();
+        String token = login("9876555555");
+        Map<String, Object> stay = Map.of("slotType", "DAY_USE", "startDate", today.plusDays(2).toString(),
+                "guests", 10);
+        JsonNode a = startBooking(token, slug, stay);
+        demoPay(a.get("paymentReference").asText(), true);
+        // Under 3 days before: a guest cancellation would refund nothing of the rent.
+        mvc.perform(get("/api/bookings/" + a.get("reference").asText()).header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.refundIfCancelledNow").value(0));
+        mvc.perform(post("/api/host/" + p.get("hostToken").asText() + "/bookings/" + a.get("reference").asText()
+                        + "/cancel").contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Water problem\"}"))
+                .andExpect(jsonPath("$.refundAmount").value(15000 + 750 + 135))
+                .andExpect(jsonPath("$.cancelledBy").value("HOST"));
+
+        JsonNode b = startBooking(token, slug, stay);
+        demoPay(b.get("paymentReference").asText(), true);
+        mvc.perform(admin(post("/api/admin/bookings/" + b.get("reference").asText() + "/refund")))
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.refundAmount").value(15885));
+        // Paying for the same dates as a confirmed booking is refunded automatically.
+        JsonNode c = startBooking(token, slug, stay);
+        JsonNode d = startBooking(login("9876566666"), slug, stay);
+        demoPay(c.get("paymentReference").asText(), true);
+        demoPay(d.get("paymentReference").asText(), true).andExpect(jsonPath("$.status").value("REFUNDED"));
+    }
+
+    @Test
+    void expiredPlanHidesListingAndHostCanRenewOrBoost() throws Exception {
+        JsonNode p = goLive(createProperty("Green Valley", "Chhattarpur", 40));
+        assertThat(p.get("plan").asText()).isEqualTo("FOUNDING");
+        String id = p.get("id").asText();
+        String hostToken = p.get("hostToken").asText();
+        goLive(createProperty("Sohna Retreat", "Sohna Road", 60));
+
+        jdbc.sql("UPDATE properties SET plan_until = :d WHERE id = CAST(:id AS uuid)")
+                .param("d", today.minusDays(1)).param("id", id).update();
+        mvc.perform(get("/api/properties")).andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(get("/api/properties/" + p.get("slug").asText())).andExpect(status().isNotFound());
+        mvc.perform(post("/api/host/" + hostToken + "/boost").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"weeks\":1}")).andExpect(status().isBadRequest());
+
+        String pay = json.readTree(mvc.perform(post("/api/host/" + hostToken + "/plan")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"plan\":\"MONTHLY\"}"))
+                .andExpect(jsonPath("$.amount").value(1999))
+                .andReturn().getResponse().getContentAsString()).get("paymentReference").asText();
+        demoPay(pay, true);
+        mvc.perform(get("/api/host/" + hostToken))
+                .andExpect(jsonPath("$.plan.plan").value("MONTHLY"))
+                .andExpect(jsonPath("$.plan.listed").value(true))
+                .andExpect(jsonPath("$.plan.planUntil").value(today.plusMonths(1).toString()));
+
+        String boost = json.readTree(mvc.perform(post("/api/host/" + hostToken + "/boost")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"weeks\":2}"))
+                .andExpect(jsonPath("$.amount").value(998))
+                .andReturn().getResponse().getContentAsString()).get("paymentReference").asText();
+        demoPay(boost, true);
+        // Boosted listings come first and are marked featured.
+        mvc.perform(get("/api/properties"))
+                .andExpect(jsonPath("$[0].name").value("Green Valley"))
+                .andExpect(jsonPath("$[0].featured").value(true))
+                .andExpect(jsonPath("$[1].featured").value(false));
+        mvc.perform(admin(get("/api/admin/revenue")))
+                .andExpect(jsonPath("$.thisMonth.streams[0].gross").value(1999))
+                .andExpect(jsonPath("$.thisMonth.streams[0].gst").value(305))
+                .andExpect(jsonPath("$.thisMonth.streams[1].gross").value(998));
+    }
+
+    @Test
+    void hostApplicationsReachTheTeam() throws Exception {
+        mvc.perform(post("/api/host-applications").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Sunil\",\"phone\":\"98100 00000\",\"farmhouseName\":\"Bhatia Farms\","
+                                + "\"area\":\"Chhattarpur\",\"maxGuests\":60}"))
+                .andExpect(status().isCreated());
+        mvc.perform(admin(get("/api/admin/applications")))
+                .andExpect(jsonPath("$[0].farmhouseName").value("Bhatia Farms"))
+                .andExpect(jsonPath("$[0].phone").value("919810000000"));
+        mvc.perform(get("/api/config")).andExpect(jsonPath("$.pricing.contactPackPrice").value(99));
+    }
+
+    private Map<String, Object> leadBody(LocalDate date) {
+        return Map.of("guestName", "Priya", "eventDate", date.toString(), "guests", 10, "slotType", "DAY_USE",
+                "channel", "WHATSAPP");
+    }
+
+    private org.springframework.test.web.servlet.ResultActions contact(String token, String slug) throws Exception {
+        return mvc.perform(post("/api/properties/" + slug + "/leads").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(leadBody(today.plusDays(3)))));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions demoPay(String reference, boolean success)
+            throws Exception {
+        return mvc.perform(post("/api/payments/" + reference + "/demo-complete")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"success\":" + success + "}"));
+    }
+
+    private JsonNode startBooking(String token, String slug, Map<String, Object> stay) throws Exception {
+        return json.readTree(mvc.perform(post("/api/properties/" + slug + "/bookings")
+                        .header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("guestName", "Priya", "stay", stay))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+    }
+
     // --- helpers ---
+
+    private String defaultGuest;
+
+    /** One logged-in guest shared by a test, so contact limits add up across calls. */
+    private String guestToken() throws Exception {
+        if (defaultGuest == null) {
+            defaultGuest = login("9876500000");
+        }
+        return defaultGuest;
+    }
+
+    private String login(String phone) throws Exception {
+        String code = json.readTree(mvc.perform(post("/api/auth/code").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"" + phone + "\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("demoCode").asText();
+        return json.readTree(mvc.perform(post("/api/auth/verify").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("phone", phone, "code", code))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("token").asText();
+    }
 
     private MockHttpServletRequestBuilder admin(MockHttpServletRequestBuilder b) {
         return b.with(httpBasic("admin", "secret"));
@@ -338,6 +580,7 @@ class ApiIntegrationTest {
         req.put("slotType", slot);
         req.put("channel", channel);
         String body = mvc.perform(post("/api/properties/" + slug + "/leads").contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", "Bearer " + guestToken())
                         .content(json.writeValueAsString(req)))
                 .andExpect(expected)
                 .andReturn().getResponse().getContentAsString();

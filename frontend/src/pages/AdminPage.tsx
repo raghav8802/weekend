@@ -1,19 +1,33 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ApiError,
+  adminApplicationStatus,
+  adminApplications,
+  adminBookings,
   adminCheck,
   adminCreate,
+  adminGuests,
   adminLeads,
   adminList,
+  adminPayoutPaid,
+  adminRefund,
+  adminRevenue,
   adminRotateLink,
+  adminSetPlan,
   adminSetStatus,
   adminUpdate,
   type AdminProperty,
+  type Booking,
+  type GuestSummary,
+  type HostApplication,
   type Lead,
+  type Plan,
   type PropertyForm,
-  type PropertyStatus,
+  type Revenue,
 } from '../api'
-import { prettyDate, prettyDateTime, slotLabel } from '../format'
+import { Icon } from '../components/Icon'
+import { StatusBadge } from './HostPage'
+import { inr, prettyDate, prettyDateTime, slotLabel, todayInIndia } from '../format'
 
 const AUTH_KEY = 'weekend-admin-auth'
 
@@ -81,10 +95,18 @@ function Login({ onLogin }: { onLogin: (auth: string) => void }) {
   )
 }
 
+type AdminTab = 'revenue' | 'farmhouses' | 'bookings' | 'leads' | 'guests' | 'applications'
+
+const planLabel: Record<Plan, string> = { NONE: 'No plan', FOUNDING: 'Founding', MONTHLY: 'Monthly', YEARLY: 'Yearly' }
+
 function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
-  const [tab, setTab] = useState<'farmhouses' | 'leads'>('farmhouses')
+  const [tab, setTab] = useState<AdminTab>('revenue')
   const [properties, setProperties] = useState<AdminProperty[]>([])
   const [leads, setLeads] = useState<Lead[]>([])
+  const [bookings, setBookings] = useState<Booking[]>([])
+  const [guests, setGuests] = useState<GuestSummary[]>([])
+  const [apps, setApps] = useState<HostApplication[]>([])
+  const [revenue, setRevenue] = useState<Revenue | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [editing, setEditing] = useState<AdminProperty | 'new' | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -98,10 +120,14 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
   )
 
   const load = useCallback(() => {
-    Promise.all([adminList(auth), adminLeads(auth)])
-      .then(([p, l]) => {
+    Promise.all([adminList(auth), adminLeads(auth), adminBookings(auth), adminGuests(auth), adminApplications(auth), adminRevenue(auth)])
+      .then(([p, l, b, g, a, r]) => {
         setProperties(p)
         setLeads(l)
+        setBookings(b)
+        setGuests(g)
+        setApps(a)
+        setRevenue(r)
         setLoaded(true)
       })
       .catch(handle)
@@ -111,10 +137,10 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
 
   const names = useMemo(() => new Map(properties.map((p) => [p.id, p.name])), [properties])
 
-  async function setStatus(p: AdminProperty, status: PropertyStatus) {
+  async function act(run: () => Promise<unknown>, done: string) {
     try {
-      await adminSetStatus(auth, p.id, status)
-      setMessage(`${p.name} is now ${status.toLowerCase()}.`)
+      await run()
+      setMessage(done)
       load()
     } catch (e) {
       handle(e)
@@ -128,17 +154,6 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
       setMessage(`Host link for ${p.name} copied. Send it to ${p.hostName} on WhatsApp.`)
     } catch {
       window.prompt('Copy the host link', url)
-    }
-  }
-
-  async function rotate(p: AdminProperty) {
-    if (!window.confirm(`Make a new host link for ${p.name}? The old link stops working.`)) return
-    try {
-      await adminRotateLink(auth, p.id)
-      setMessage('New host link created. Copy it and send it to the host.')
-      load()
-    } catch (e) {
-      handle(e)
     }
   }
 
@@ -157,21 +172,25 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
     )
   }
 
+  const count = (n: number) => (loaded ? ` (${n})` : '')
+  const newApps = apps.filter((a) => a.status === 'NEW').length
+  const tabs: [AdminTab, string][] = [
+    ['revenue', 'Overview'],
+    ['farmhouses', `Farmhouses${count(properties.length)}`],
+    ['bookings', `Bookings${count(bookings.length)}`],
+    ['leads', `Leads${count(leads.length)}`],
+    ['guests', `Guests${count(guests.length)}`],
+    ['applications', `Host sign-ups${loaded && newApps ? ` (${newApps} new)` : ''}`],
+  ]
+
   return (
     <div className="container staff admin">
       <div className="row space-between">
-        <div className="segmented">
-          <button type="button" className={tab === 'farmhouses' ? 'active' : ''} onClick={() => setTab('farmhouses')}>
-            Farmhouses{loaded ? ` (${properties.length})` : ''}
-          </button>
-          <button type="button" className={tab === 'leads' ? 'active' : ''} onClick={() => setTab('leads')}>
-            Leads{loaded ? ` (${leads.length})` : ''}
-          </button>
-        </div>
+        <h1 className="admin-title">Team dashboard</h1>
         <div className="row">
           {tab === 'farmhouses' && (
             <button type="button" className="btn btn-brand" onClick={() => setEditing('new')}>
-              Add farmhouse
+              <Icon name="plus" size={16} /> Add farmhouse
             </button>
           )}
           <button type="button" className="btn btn-ghost" onClick={onLogout}>
@@ -179,60 +198,68 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
           </button>
         </div>
       </div>
+      <div className="tabs-scroll">
+        <div className="segmented">
+          {tabs.map(([id, label]) => (
+            <button key={id} type="button" className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>{label}</button>
+          ))}
+        </div>
+      </div>
 
       {message && <p className="alert alert-ok">{message}</p>}
 
-      {tab === 'farmhouses' ? (
+      {tab === 'revenue' && (revenue ? <RevenueView r={revenue} /> : <p className="muted">Loading…</p>)}
+
+      {tab === 'farmhouses' && (
         <div className="table-wrap">
           <table>
             <thead>
-              <tr>
-                <th>Farmhouse</th>
-                <th>Host</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
+              <tr><th>Farmhouse</th><th>Host</th><th>Status</th><th>Plan</th><th>Actions</th></tr>
             </thead>
             <tbody>
               {properties.map((p) => (
                 <tr key={p.id}>
                   <td>
-                    {p.status === 'LIVE' ? (
-                      <a href={`/farmhouse/${p.slug}`} target="_blank" rel="noreferrer">
-                        {p.name}
-                      </a>
-                    ) : (
-                      p.name
-                    )}
-                    <div className="muted small">
-                      {p.area} · {p.maxGuests} guests
+                    {p.status === 'LIVE' ? <a href={`/farmhouse/${p.slug}`} target="_blank" rel="noreferrer">{p.name}</a> : p.name}
+                    <div className="muted small">{p.area} · {p.maxGuests} guests{p.demo ? ' · sample' : ''}</div>
+                  </td>
+                  <td>{p.hostName}<div className="muted small mono">+{p.hostPhone}</div></td>
+                  <td>
+                    <span className={`badge ${p.status === 'LIVE' ? '' : 'badge-warn'}`}>{p.status}</span>
+                    {p.boostedUntil && Date.parse(p.boostedUntil) > Date.now() && <div><span className="badge">featured</span></div>}
+                  </td>
+                  <td>
+                    {planLabel[p.plan]}
+                    <div className={`small ${p.planUntil && p.planUntil < todayInIndia() ? 'text-error' : 'muted'}`}>
+                      {p.planUntil ? `until ${prettyDate(p.planUntil)}` : 'not paid'}
                     </div>
                   </td>
                   <td>
-                    {p.hostName}
-                    <div className="muted small mono">+{p.hostPhone}</div>
-                  </td>
-                  <td>
-                    <span className={`badge ${p.status === 'LIVE' ? '' : 'badge-warn'}`}>{p.status}</span>
-                  </td>
-                  <td>
                     <div className="row wrap-row">
-                      <button type="button" className="btn btn-sm btn-outline" onClick={() => setEditing(p)}>
-                        Edit
-                      </button>
+                      <button type="button" className="btn btn-sm btn-outline" onClick={() => setEditing(p)}>Edit</button>
                       {p.status === 'LIVE' ? (
-                        <button type="button" className="btn btn-sm btn-outline" onClick={() => setStatus(p, 'PAUSED')}>
-                          Pause
-                        </button>
+                        <button type="button" className="btn btn-sm btn-outline" onClick={() => act(() => adminSetStatus(auth, p.id, 'PAUSED'), `${p.name} paused.`)}>Pause</button>
                       ) : (
-                        <button type="button" className="btn btn-sm btn-dark" onClick={() => setStatus(p, 'LIVE')}>
-                          Verified · go live
-                        </button>
+                        <button type="button" className="btn btn-sm btn-dark" onClick={() => act(() => adminSetStatus(auth, p.id, 'LIVE'), `${p.name} is live.`)}>Verified · go live</button>
                       )}
-                      <button type="button" className="btn btn-sm btn-outline" onClick={() => copyHostLink(p)}>
-                        Copy host link
-                      </button>
-                      <button type="button" className="btn btn-sm btn-ghost" onClick={() => rotate(p)}>
+                      <button type="button" className="btn btn-sm btn-outline" onClick={() => copyHostLink(p)}>Copy host link</button>
+                      <select
+                        className="select-sm"
+                        aria-label="Set plan"
+                        value=""
+                        onChange={(e) => e.target.value && act(() => adminSetPlan(auth, p.id, e.target.value as Plan), `Plan for ${p.name} updated.`)}
+                      >
+                        <option value="">Set plan…</option>
+                        <option value="FOUNDING">Founding, 1 year free</option>
+                        <option value="MONTHLY">Monthly (paid offline)</option>
+                        <option value="YEARLY">Yearly (paid offline)</option>
+                        <option value="NONE">Remove plan</option>
+                      </select>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => window.confirm(`Make a new host link for ${p.name}? The old link stops working.`) && act(() => adminRotateLink(auth, p.id), 'New host link created.')}
+                      >
                         New link
                       </button>
                     </div>
@@ -240,63 +267,180 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
                 </tr>
               ))}
               {properties.length === 0 && (
-                <tr>
-                  <td colSpan={4} className="muted">
-                    {loaded ? 'No farmhouses yet. Add the first one after the property visit.' : 'Loading…'}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Received</th>
-                <th>Farmhouse</th>
-                <th>Guest</th>
-                <th>For</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {leads.map((l) => (
-                <tr key={l.id}>
-                  <td className="small">
-                    {prettyDateTime(l.createdAt)}
-                    <div className="muted mono">{l.reference}</div>
-                  </td>
-                  <td>{names.get(l.propertyId) ?? '—'}</td>
-                  <td>
-                    {l.guestName}
-                    <div className="muted small">
-                      {l.guests} guests · {l.channel === 'WHATSAPP' ? 'WhatsApp' : 'Call'}
-                    </div>
-                  </td>
-                  <td>
-                    {slotLabel[l.slotType]}
-                    <div className="muted small">
-                      {prettyDate(l.eventDate)}
-                      {l.nights > 1 ? ` · ${l.nights} nights` : ''}
-                    </div>
-                  </td>
-                  <td>{l.status.replace('_', ' ').toLowerCase()}</td>
-                </tr>
-              ))}
-              {leads.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="muted">
-                    {loaded ? 'No leads yet.' : 'Loading…'}
-                  </td>
-                </tr>
+                <tr><td colSpan={5} className="muted">{loaded ? 'No farmhouses yet. Add the first one after the property visit.' : 'Loading…'}</td></tr>
               )}
             </tbody>
           </table>
         </div>
       )}
+
+      {tab === 'bookings' && (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Booking</th><th>Farmhouse · guest</th><th>Stay</th><th>Money</th><th>Payout</th><th>Actions</th></tr>
+            </thead>
+            <tbody>
+              {bookings.map((b) => (
+                <tr key={b.reference}>
+                  <td className="mono">{b.reference}<div className="small"><StatusBadge b={b} /></div></td>
+                  <td>{b.propertyName}<div className="muted small">{b.guestName} · +{b.guestPhone}</div></td>
+                  <td>{slotLabel[b.slotType]}<div className="muted small">{prettyDate(b.startDate)} · {b.guests} guests</div></td>
+                  <td>
+                    {inr(b.total ?? 0)}
+                    <div className="muted small">fee {inr((b.fee ?? 0) + (b.feeGst ?? 0))}{b.addonCommission ? ` · add-on cut ${inr(b.addonCommission)}` : ''}</div>
+                    {b.refundAmount > 0 && <div className="small text-error">refunded {inr(b.refundAmount)}</div>}
+                  </td>
+                  <td>{inr(b.payoutAmount)}<div className="muted small">{b.payoutStatus?.toLowerCase()}</div></td>
+                  <td>
+                    <div className="row wrap-row">
+                      {b.payoutStatus === 'PENDING' && (
+                        <button type="button" className="btn btn-sm btn-dark" onClick={() => act(() => adminPayoutPaid(auth, b.reference), `Payout for ${b.reference} marked paid.`)}>
+                          Mark paid out
+                        </button>
+                      )}
+                      {b.status === 'CONFIRMED' && b.payoutStatus !== 'PAID' && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline"
+                          onClick={() => {
+                            const reason = window.prompt('Guarantee claim: why is this booking refunded in full?')
+                            if (reason !== null) act(() => adminRefund(auth, b.reference, reason), `${b.reference} refunded in full.`)
+                          }}
+                        >
+                          Refund in full
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {bookings.length === 0 && <tr><td colSpan={6} className="muted">{loaded ? 'No paid bookings yet.' : 'Loading…'}</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {tab === 'leads' && (
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Received</th><th>Farmhouse</th><th>Guest</th><th>For</th><th>Status</th></tr></thead>
+            <tbody>
+              {leads.map((l) => (
+                <tr key={l.id}>
+                  <td className="small">{prettyDateTime(l.createdAt)}<div className="muted mono">{l.reference}</div></td>
+                  <td>{names.get(l.propertyId) ?? '—'}</td>
+                  <td>{l.guestName}<div className="muted small">{l.guests} guests · {l.channel === 'WHATSAPP' ? 'WhatsApp' : 'Call'}</div></td>
+                  <td>{slotLabel[l.slotType]}<div className="muted small">{prettyDate(l.eventDate)}{l.nights > 1 ? ` · ${l.nights} nights` : ''}</div></td>
+                  <td>{l.status.replace('_', ' ').toLowerCase()}</td>
+                </tr>
+              ))}
+              {leads.length === 0 && <tr><td colSpan={5} className="muted">{loaded ? 'No leads yet.' : 'Loading…'}</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {tab === 'guests' && (
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Guest</th><th>Joined</th><th>Contacts used</th><th>Bought credits left</th><th>Bookings</th></tr></thead>
+            <tbody>
+              {guests.map((g) => (
+                <tr key={g.id}>
+                  <td>{g.name ?? '—'}<div className="muted small mono">+{g.phone}</div></td>
+                  <td className="small">{prettyDateTime(g.createdAt)}</td>
+                  <td>{g.contacts}{g.unlimitedUntil && Date.parse(g.unlimitedUntil) > Date.now() && <div><span className="badge">planner pass</span></div>}</td>
+                  <td>{g.contactCredits}</td>
+                  <td>{g.bookings}</td>
+                </tr>
+              ))}
+              {guests.length === 0 && <tr><td colSpan={5} className="muted">{loaded ? 'No guests yet.' : 'Loading…'}</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {tab === 'applications' && (
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Received</th><th>Farmhouse</th><th>Owner</th><th>Note</th><th>Status</th></tr></thead>
+            <tbody>
+              {apps.map((a) => (
+                <tr key={a.id}>
+                  <td className="small">{prettyDateTime(a.createdAt)}</td>
+                  <td>{a.farmhouseName}<div className="muted small">{a.area}{a.maxGuests ? ` · ${a.maxGuests} guests` : ''}</div></td>
+                  <td>{a.name}<div className="small"><a href={`tel:+${a.phone}`}>+{a.phone}</a></div></td>
+                  <td className="small">{a.message ?? '—'}</td>
+                  <td>
+                    <select
+                      className="select-sm"
+                      value={a.status}
+                      onChange={(e) => act(() => adminApplicationStatus(auth, a.id, e.target.value as HostApplication['status']), `${a.farmhouseName} marked ${e.target.value.toLowerCase()}.`)}
+                    >
+                      <option value="NEW">New</option>
+                      <option value="CONTACTED">Contacted</option>
+                      <option value="LISTED">Listed</option>
+                      <option value="REJECTED">Rejected</option>
+                    </select>
+                  </td>
+                </tr>
+              ))}
+              {apps.length === 0 && <tr><td colSpan={5} className="muted">{loaded ? 'No sign-ups yet.' : 'Loading…'}</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
+  )
+}
+
+function RevenueView({ r }: { r: Revenue }) {
+  const [period, setPeriod] = useState<'thisMonth' | 'allTime'>('thisMonth')
+  const p = r[period]
+  const max = Math.max(1, ...p.streams.map((s) => s.net))
+  return (
+    <>
+      <div className="stats">
+        <div><strong>{inr(p.net)}</strong><span>earned after GST · {p.label.toLowerCase()}</span></div>
+        <div><strong>{r.liveListings}</strong><span>live farmhouses ({r.foundingListings} founding, {r.paidListings} paid)</span></div>
+        <div><strong>{inr(r.payoutsPending)}</strong><span>owed to hosts</span></div>
+        <div><strong>{r.contactsThisMonth}</strong><span>host contacts this month · {r.guests} guests</span></div>
+      </div>
+      <section className="panel">
+        <div className="row space-between">
+          <h2>Where the money comes from</h2>
+          <div className="segmented small-seg">
+            <button type="button" className={period === 'thisMonth' ? 'active' : ''} onClick={() => setPeriod('thisMonth')}>This month</button>
+            <button type="button" className={period === 'allTime' ? 'active' : ''} onClick={() => setPeriod('allTime')}>All time</button>
+          </div>
+        </div>
+        <div className="table-wrap">
+          <table className="revenue-table">
+            <thead><tr><th>Stream</th><th>Sales</th><th>Collected</th><th>GST</th><th>We keep</th><th className="bar-col" /></tr></thead>
+            <tbody>
+              {p.streams.map((s) => (
+                <tr key={s.key}>
+                  <td>{s.label}</td>
+                  <td>{s.count}</td>
+                  <td>{inr(s.gross)}</td>
+                  <td className="muted">{inr(s.gst)}</td>
+                  <td><strong>{inr(s.net)}</strong></td>
+                  <td className="bar-col"><span className="bar" style={{ width: `${(s.net / max) * 100}%` }} /></td>
+                </tr>
+              ))}
+              <tr className="total-row">
+                <td>Total</td><td /><td>{inr(p.gross)}</td><td className="muted">{inr(p.gst)}</td><td><strong>{inr(p.net)}</strong></td><td className="bar-col" />
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p className="muted small">
+          Paid bookings worth {inr(r.bookingValue)} went through the site. Hosts have been paid {inr(r.payoutsPaid)} and are owed{' '}
+          {inr(r.payoutsPending)}. Refunds so far: {inr(r.refunds)}. {r.boosted} farmhouse{r.boosted === 1 ? ' is' : 's are'} boosted now.
+        </p>
+      </section>
+    </>
   )
 }
 
@@ -448,7 +592,7 @@ function PropertyEditor({
           <textarea rows={3} value={draft.houseRules} onChange={set('houseRules')} maxLength={3000} />
         </label>
         <label>
-          Photo links, one per line (https://…)
+          Photo links, one per line (https://… or a sample like /demo/green-valley-1.svg)
           <textarea rows={4} value={draft.photoUrls} onChange={set('photoUrls')} />
         </label>
       </fieldset>

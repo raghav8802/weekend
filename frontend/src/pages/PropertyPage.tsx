@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ApiError,
+  buyContactPack,
   createLead,
+  getAddons,
   getBlockedDates,
   getProperty,
+  type Addon,
+  type BookingSlot,
   type Channel,
   type LeadResponse,
   type PublicProperty,
@@ -12,6 +16,7 @@ import {
 } from '../api'
 import { Icon, amenityIcon } from '../components/Icon'
 import { Scenery } from '../components/Photos'
+import { useSite } from '../site'
 import { addDays, inr, prettyDate, priceRange, slotLabel, todayInIndia } from '../format'
 
 const CALENDAR_DAYS = 120
@@ -21,6 +26,7 @@ export function PropertyPage() {
   const [params] = useSearchParams()
   const [property, setProperty] = useState<PublicProperty | null>(null)
   const [blocked, setBlocked] = useState<Set<string>>(new Set())
+  const [addons, setAddons] = useState<Addon[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -31,6 +37,9 @@ export function PropertyPage() {
         (e: ApiError) =>
           current && setLoadError(e.status === 404 ? 'This farmhouse is not listed right now.' : e.message),
       )
+    getAddons(slug)
+      .then((a) => current && setAddons(a))
+      .catch(() => current && setAddons([]))
     const today = todayInIndia()
     getBlockedDates(slug, today, addDays(today, CALENDAR_DAYS))
       .then((days) => current && setBlocked(new Set(days)))
@@ -80,6 +89,7 @@ export function PropertyPage() {
             </span>
           </>
         )}
+        {p.demo && <span className="badge badge-muted">Sample listing</span>}
       </p>
 
       <div className={`gallery gallery-${Math.min(Math.max(photos.length, 1), 5)}`}>
@@ -108,10 +118,17 @@ export function PropertyPage() {
 
           <ul className="highlights">
             <li>
+              <Icon name="lock" size={24} />
+              <div>
+                <strong>Book with the guarantee</strong>
+                <span className="muted">Pay here and get your money back if the farmhouse isn’t as listed or the host cancels.</span>
+              </div>
+            </li>
+            <li>
               <Icon name="chat" size={24} />
               <div>
-                <strong>Hosted by {p.hostFirstName}</strong>
-                <span className="muted">Message or call {p.hostFirstName} directly from this page.</span>
+                <strong>Or talk to {p.hostFirstName} directly</strong>
+                <span className="muted">WhatsApp or call the host. 10 free contacts every month.</span>
               </div>
             </li>
             {p.verified && (
@@ -126,8 +143,8 @@ export function PropertyPage() {
             <li>
               <Icon name="percent" size={24} />
               <div>
-                <strong>No booking fee</strong>
-                <span className="muted">You pay the host’s own price. We take no commission.</span>
+                <strong>Zero commission on rent</strong>
+                <span className="muted">You pay the host’s own price. We add nothing to the rent.</span>
               </div>
             </li>
           </ul>
@@ -171,7 +188,44 @@ export function PropertyPage() {
                 </div>
               )}
             </div>
-            <p className="muted small">The final price depends on the date and group size. Agree it with the host.</p>
+            <p className="muted small">
+              Booking on the site uses the lowest price. Bigger groups or peak dates may cost more when agreed with the host directly.
+            </p>
+          </section>
+
+          {addons.length > 0 && (
+            <section className="section">
+              <h2>Add-ons you can book</h2>
+              <p className="muted small">Add these when you book on the site. Arranged by the host, paid with your booking.</p>
+              <ul className="addon-list">
+                {addons.map((a) => (
+                  <li key={a.id}>
+                    <Icon name={amenityIcon(a.name)} size={22} />
+                    <div>
+                      <strong>{a.name}</strong>
+                      {a.description && <span className="muted small">{a.description}</span>}
+                    </div>
+                    <span className="addon-price">
+                      {inr(a.price)}
+                      <span className="muted small">{a.unit === 'PER_GUEST' ? ' / guest' : ''}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <section className="section" id="cancellation">
+            <h2>Cancellation policy</h2>
+            <ul className="policy">
+              <li><strong>7+ days before</strong><span>Rent and add-ons refunded in full</span></li>
+              <li><strong>3–6 days before</strong><span>Half the rent back, add-ons in full</span></li>
+              <li><strong>Under 3 days</strong><span>Add-ons refunded, rent is not</span></li>
+              <li><strong>Host cancels</strong><span>Everything back, our fee included</span></li>
+            </ul>
+            <p className="muted small">
+              For bookings paid on the site. The protection fee is kept when you cancel. <Link to="/how-it-works#cancellation">Details</Link>
+            </p>
           </section>
 
           {p.houseRules && (
@@ -184,13 +238,13 @@ export function PropertyPage() {
           <section className="section safety">
             <Icon name="info" size={22} />
             <p>
-              Bookings made by calling or messaging the host are agreed directly between you and the host. Visit or
-              video-call the farmhouse before paying any advance.
+              Bookings agreed by calling or messaging the host are between you and the host, and are not covered by our
+              guarantee. Visit or video-call the farmhouse before paying any advance.
             </p>
           </section>
         </div>
 
-        <EnquiryCard
+        <BookingCard
           property={p}
           blocked={blocked}
           initialDate={params.get('date') ?? ''}
@@ -202,17 +256,17 @@ export function PropertyPage() {
         <div>
           <strong>{p.dayUsePriceMin != null ? inr(p.dayUsePriceMin) : p.nightPriceMin != null ? inr(p.nightPriceMin) : ''}</strong>
           <span className="muted"> {p.dayUsePriceMin != null ? 'day-use' : 'night'}</span>
-          <div className="muted small">No booking fee</div>
+          <div className="muted small">0% commission on rent</div>
         </div>
         <a href="#enquiry" className="btn btn-brand">
-          Ask the host
+          Book or ask
         </a>
       </div>
     </div>
   )
 }
 
-function EnquiryCard({
+function BookingCard({
   property,
   blocked,
   initialDate,
@@ -223,82 +277,93 @@ function EnquiryCard({
   initialDate: string
   initialGuests: string
 }) {
-  const [slot, setSlot] = useState<SlotType>(property.dayUsePriceMin != null ? 'DAY_USE' : 'NIGHT')
-  const [date, setDate] = useState(initialDate)
-  const [nights, setNights] = useState(1)
-  const [guests, setGuests] = useState(initialGuests)
-  const [name, setName] = useState('')
-  const [sending, setSending] = useState<Channel | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [sent, setSent] = useState<LeadResponse | null>(null)
+  const [mode, setMode] = useState<'book' | 'contact'>('book')
+  return (
+    <aside className="enquiry" id="enquiry">
+      <div className="mode-tabs" role="tablist" aria-label="How to book">
+        <button type="button" role="tab" aria-selected={mode === 'book'} className={mode === 'book' ? 'active' : ''} onClick={() => setMode('book')}>
+          <Icon name="lock" size={16} /> Book safely
+        </button>
+        <button type="button" role="tab" aria-selected={mode === 'contact'} className={mode === 'contact' ? 'active' : ''} onClick={() => setMode('contact')}>
+          <Icon name="chat" size={16} /> Contact host
+        </button>
+      </div>
+      {mode === 'book' ? (
+        <BookForm property={property} blocked={blocked} initialDate={initialDate} initialGuests={initialGuests} />
+      ) : (
+        <ContactForm property={property} blocked={blocked} initialDate={initialDate} initialGuests={initialGuests} />
+      )}
+    </aside>
+  )
+}
 
-  const stayDays = slot === 'NIGHT' ? nights : 1
-  const clash = useMemo(() => {
+function useClash(date: string, days: number, blocked: Set<string>) {
+  return useMemo(() => {
     if (!date) return null
-    for (let i = 0; i < stayDays; i++) {
+    for (let i = 0; i < days; i++) {
       const d = addDays(date, i)
       if (blocked.has(d)) return d
     }
     return null
-  }, [date, stayDays, blocked])
+  }, [date, days, blocked])
+}
 
-  const headline =
-    slot === 'NIGHT' && property.nightPriceMin != null
-      ? { amount: inr(property.nightPriceMin), unit: 'night' }
-      : property.dayUsePriceMin != null
-        ? { amount: inr(property.dayUsePriceMin), unit: 'day-use' }
-        : property.nightPriceMin != null
-          ? { amount: inr(property.nightPriceMin), unit: 'night' }
-          : null
+interface FormProps {
+  property: PublicProperty
+  blocked: Set<string>
+  initialDate: string
+  initialGuests: string
+}
 
-  async function contact(channel: Channel) {
+function BookForm({ property, blocked, initialDate, initialGuests }: FormProps) {
+  const navigate = useNavigate()
+  const { config } = useSite()
+  const slots: BookingSlot[] = []
+  if (property.dayUsePriceMin != null) slots.push('DAY_USE')
+  if (property.nightPriceMin != null) slots.push('NIGHT')
+  const [slot, setSlot] = useState<BookingSlot>(slots[0])
+  const [date, setDate] = useState(initialDate)
+  const [nights, setNights] = useState(1)
+  const [guests, setGuests] = useState(initialGuests)
+  const [error, setError] = useState<string | null>(null)
+
+  const units = slot === 'NIGHT' ? nights : 1
+  const clash = useClash(date, units, blocked)
+  const unitPrice = (slot === 'NIGHT' ? property.nightPriceMin : property.dayUsePriceMin) ?? 0
+  const rent = unitPrice * units
+  const pr = config?.pricing
+  const fee = pr ? Math.max(pr.protectionFeeMin, Math.round((rent * pr.protectionFeePercent) / 100)) : 0
+  const feeGst = pr ? Math.round((fee * pr.gstPercent) / 100) : 0
+
+  function next() {
     setError(null)
-    if (!name.trim() || !date || !guests) {
-      setError('Add your name, date and number of guests so the host can reply quickly.')
+    if (!date || !guests) {
+      setError('Choose a date and the number of guests.')
       return
     }
-    setSending(channel)
-    try {
-      const res = await createLead(property.slug, {
-        guestName: name.trim(),
-        eventDate: date,
-        nights: slot === 'NIGHT' ? nights : undefined,
-        guests: Number(guests),
-        slotType: slot,
-        channel,
-      })
-      setSent(res)
-      window.location.assign(res.contactUrl)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong')
-    } finally {
-      setSending(null)
+    if (Number(guests) > property.maxGuests) {
+      setError(`This farmhouse allows up to ${property.maxGuests} guests.`)
+      return
     }
+    const q = new URLSearchParams({ slot, date, guests })
+    if (slot === 'NIGHT') q.set('nights', String(nights))
+    navigate(`/farmhouse/${property.slug}/book?${q}`)
   }
 
   return (
-    <aside className="enquiry" id="enquiry">
-      {headline && (
-        <p className="enquiry-price">
-          <span className="from">from</span> <strong>{headline.amount}</strong> <span className="muted">{headline.unit}</span>
-        </p>
+    <>
+      <p className="enquiry-price">
+        <strong>{inr(unitPrice)}</strong> <span className="muted">{slot === 'NIGHT' ? 'night' : 'day-use'}</span>
+      </p>
+      {slots.length > 1 && (
+        <div className="segmented" role="radiogroup" aria-label="Type of booking">
+          {slots.map((s) => (
+            <button key={s} type="button" role="radio" aria-checked={slot === s} className={slot === s ? 'active' : ''} onClick={() => setSlot(s)}>
+              {slotLabel[s]}
+            </button>
+          ))}
+        </div>
       )}
-
-      <div className="segmented" role="radiogroup" aria-label="Type of booking">
-        {(['DAY_USE', 'NIGHT', 'EVENT'] as SlotType[]).map((s) => (
-          <button
-            key={s}
-            type="button"
-            role="radio"
-            aria-checked={slot === s}
-            className={slot === s ? 'active' : ''}
-            onClick={() => setSlot(s)}
-          >
-            {slotLabel[s]}
-          </button>
-        ))}
-      </div>
-
       <div className="field-box">
         <div className="field-row">
           <label className="fb-field">
@@ -310,9 +375,7 @@ function EnquiryCard({
               <span>Nights</span>
               <select value={nights} onChange={(e) => setNights(Number(e.target.value))}>
                 {[1, 2, 3, 4, 5, 6, 7].map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
+                  <option key={n} value={n}>{n}</option>
                 ))}
               </select>
             </label>
@@ -320,55 +383,174 @@ function EnquiryCard({
         </div>
         <label className="fb-field">
           <span>Guests · max {property.maxGuests}</span>
-          <input
-            type="number"
-            min={1}
-            max={property.maxGuests}
-            placeholder="How many?"
-            value={guests}
-            onChange={(e) => setGuests(e.target.value)}
-          />
+          <input type="number" min={1} max={property.maxGuests} placeholder="How many?" value={guests} onChange={(e) => setGuests(e.target.value)} />
+        </label>
+      </div>
+      {clash && <p className="alert alert-warn">{prettyDate(clash)} is already booked. Try another date.</p>}
+      {error && <p className="alert alert-error">{error}</p>}
+      <button type="button" className="btn btn-brand btn-block btn-lg" disabled={clash !== null} onClick={next}>
+        Reserve
+      </button>
+      <p className="muted small center">You won’t be charged yet. Add DJ, catering and more on the next step.</p>
+      {rent > 0 && pr && (
+        <dl className="mini-bill">
+          <div>
+            <dt>{inr(unitPrice)} × {units} {slot === 'NIGHT' ? (units === 1 ? 'night' : 'nights') : 'day'}</dt>
+            <dd>{inr(rent)}</dd>
+          </div>
+          <div>
+            <dt>Protection fee + GST</dt>
+            <dd>{inr(fee + feeGst)}</dd>
+          </div>
+          <div className="total">
+            <dt>Total before add-ons</dt>
+            <dd>{inr(rent + fee + feeGst)}</dd>
+          </div>
+        </dl>
+      )}
+    </>
+  )
+}
+
+function ContactForm({ property, blocked, initialDate, initialGuests }: FormProps) {
+  const { me, ensureLogin, refreshMe, pay, config } = useSite()
+  const [slot, setSlot] = useState<SlotType>(property.dayUsePriceMin != null ? 'DAY_USE' : 'NIGHT')
+  const [date, setDate] = useState(initialDate)
+  const [nights, setNights] = useState(1)
+  const [guests, setGuests] = useState(initialGuests)
+  const [name, setName] = useState('')
+  const [sending, setSending] = useState<Channel | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [outOfContacts, setOutOfContacts] = useState(false)
+  const [sent, setSent] = useState<LeadResponse | null>(null)
+
+  const clash = useClash(date, slot === 'NIGHT' ? nights : 1, blocked)
+  const left = me ? Math.max(0, me.contacts.freeLimit - me.contacts.freeUsed) + me.contacts.credits : null
+
+  async function contact(channel: Channel) {
+    setError(null)
+    setOutOfContacts(false)
+    const who = name.trim() || me?.name || ''
+    if (!who || !date || !guests) {
+      setError('Add your name, date and number of guests so the host can reply quickly.')
+      return
+    }
+    const loggedIn = await ensureLogin(
+      `Log in with your mobile number to contact the host. Your first ${config?.pricing.freeContactsPerMonth ?? 10} farmhouses every month are free.`,
+    )
+    if (!loggedIn) return
+    setSending(channel)
+    try {
+      const res = await createLead(property.slug, {
+        guestName: who,
+        eventDate: date,
+        nights: slot === 'NIGHT' ? nights : undefined,
+        guests: Number(guests),
+        slotType: slot,
+        channel,
+      })
+      setSent(res)
+      refreshMe()
+      if (res.contactUrl) window.location.assign(res.contactUrl)
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 402) setOutOfContacts(true)
+      setError(e instanceof Error ? e.message : 'Something went wrong')
+    } finally {
+      setSending(null)
+    }
+  }
+
+  async function buyPack() {
+    try {
+      const checkout = await buyContactPack()
+      if (await pay(checkout)) {
+        await refreshMe()
+        setOutOfContacts(false)
+        setError(null)
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not start the payment')
+    }
+  }
+
+  return (
+    <>
+      <p className="muted small contact-intro">
+        Agree the date and price directly with {property.hostFirstName}. Direct deals are not covered by the booking guarantee.
+      </p>
+      <div className="segmented" role="radiogroup" aria-label="Type of booking">
+        {(['DAY_USE', 'NIGHT', 'EVENT'] as SlotType[]).map((s) => (
+          <button key={s} type="button" role="radio" aria-checked={slot === s} className={slot === s ? 'active' : ''} onClick={() => setSlot(s)}>
+            {slotLabel[s]}
+          </button>
+        ))}
+      </div>
+      <div className="field-box">
+        <div className="field-row">
+          <label className="fb-field">
+            <span>{slot === 'NIGHT' ? 'Check-in' : 'Date'}</span>
+            <input type="date" min={todayInIndia()} value={date} onChange={(e) => setDate(e.target.value)} />
+          </label>
+          {slot === 'NIGHT' && (
+            <label className="fb-field">
+              <span>Nights</span>
+              <select value={nights} onChange={(e) => setNights(Number(e.target.value))}>
+                {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+                  <option key={n} value={n}>{n}</option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+        <label className="fb-field">
+          <span>Guests · max {property.maxGuests}</span>
+          <input type="number" min={1} max={property.maxGuests} placeholder="How many?" value={guests} onChange={(e) => setGuests(e.target.value)} />
         </label>
         <label className="fb-field">
           <span>Your name</span>
-          <input
-            value={name}
-            maxLength={100}
-            placeholder="So the host knows who’s asking"
-            onChange={(e) => setName(e.target.value)}
-            autoComplete="given-name"
-          />
+          <input value={name} maxLength={100} placeholder={me?.name ?? 'So the host knows who’s asking'} onChange={(e) => setName(e.target.value)} autoComplete="given-name" />
         </label>
       </div>
 
       {clash && <p className="alert alert-warn">The host has marked {prettyDate(clash)} as booked. Try another date.</p>}
       {error && <p className="alert alert-error">{error}</p>}
+      {outOfContacts && config && (
+        <button type="button" className="btn btn-dark btn-block" onClick={buyPack}>
+          Get {config.pricing.contactPackSize} more contacts for {inr(config.pricing.contactPackPrice)}
+        </button>
+      )}
 
-      <button
-        type="button"
-        className="btn btn-brand btn-block btn-lg"
-        disabled={sending !== null || clash !== null}
-        onClick={() => contact('WHATSAPP')}
-      >
+      <button type="button" className="btn btn-brand btn-block btn-lg" disabled={sending !== null || clash !== null} onClick={() => contact('WHATSAPP')}>
         <Icon name="chat" size={18} />
         {sending === 'WHATSAPP' ? 'Opening WhatsApp…' : 'WhatsApp the host'}
       </button>
-      <button
-        type="button"
-        className="btn btn-outline btn-block"
-        disabled={sending !== null || clash !== null}
-        onClick={() => contact('CALL')}
-      >
+      <button type="button" className="btn btn-outline btn-block" disabled={sending !== null || clash !== null} onClick={() => contact('CALL')}>
         <Icon name="phone" size={18} />
         {sending === 'CALL' ? 'Connecting…' : 'Call the host'}
       </button>
-      <p className="muted small center">You won’t be charged anything by us.</p>
+      <p className="muted small center">
+        {left === null
+          ? `${config?.pricing.freeContactsPerMonth ?? 10} free contacts every month after a quick login.`
+          : me?.contacts.passUntil
+            ? 'Planner pass: unlimited contacts.'
+            : `${left} contact${left === 1 ? '' : 's'} left · asking the same farmhouse again is free.`}
+      </p>
 
       {sent && (
-        <p className="alert alert-ok">
-          Enquiry <strong>{sent.reference}</strong> sent. If WhatsApp did not open, <a href={sent.contactUrl}>tap here</a>.
-        </p>
+        <div className="alert alert-ok">
+          {sent.demo ? (
+            <>
+              Enquiry <strong>{sent.reference}</strong> logged. This is a sample listing, so no chat opens. On a real
+              listing, WhatsApp opens with your message ready to send.
+            </>
+          ) : (
+            <>
+              Enquiry <strong>{sent.reference}</strong> sent. Host’s number: <strong>+{sent.hostPhone}</strong>.{' '}
+              {sent.contactUrl && <a href={sent.contactUrl}>Open again</a>}
+            </>
+          )}
+        </div>
       )}
-    </aside>
+    </>
   )
 }

@@ -43,7 +43,9 @@ public record PropertyForm(
 
     @AssertTrue(message = "Photo links must start with https://")
     public boolean isPhotoUrlsSecure() {
-        return photoUrls == null || photoUrls.stream().allMatch(u -> u != null && u.startsWith("https://"));
+        // "/demo/..." are the sample pictures bundled with the site.
+        return photoUrls == null || photoUrls.stream()
+                .allMatch(u -> u != null && (u.startsWith("https://") || u.matches("/demo/[a-z0-9-]+\\.svg")));
     }
 
     private static boolean validRange(Integer min, Integer max) {

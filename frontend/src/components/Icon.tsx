@@ -117,6 +117,37 @@ const paths = {
   ),
   logout: <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />,
   plus: <path d="M12 5v14M5 12h14" />,
+  close: <path d="M18 6 6 18M6 6l12 12" />,
+  lock: (
+    <>
+      <rect x="4" y="11" width="16" height="10" rx="2" />
+      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </>
+  ),
+  user: (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21a8 8 0 0 1 16 0" />
+    </>
+  ),
+  home: <path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" />,
+  star: <path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z" />,
+  rupee: <path d="M6 3h12M6 8h12M14 21 6 13h3a5 5 0 0 0 0-10" />,
+  download: <path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16" />,
+  ticket: (
+    <>
+      <path d="M3 8a2 2 0 0 0 0 4v0a2 2 0 0 1 0 4v2a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-2a2 2 0 0 1 0-4v0a2 2 0 0 0 0-4V6a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1z" />
+      <path d="M14 5v14" strokeDasharray="2 2" />
+    </>
+  ),
+  menu: <path d="M4 6h16M4 12h16M4 18h16" />,
+  trend: <path d="m3 17 6-6 4 4 8-8M15 7h6v6" />,
+  camera: (
+    <>
+      <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z" />
+      <circle cx="12" cy="13" r="3.5" />
+    </>
+  ),
   link: <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />,
 }
 
@@ -153,7 +184,9 @@ export function amenityIcon(amenity: string): IconName {
   if (a.includes('bonfire') || a.includes('fire') || a.includes('bbq') || a.includes('barbecue')) return 'flame'
   if (a.includes('wifi') || a.includes('wi-fi') || a.includes('internet')) return 'wifi'
   if (a.includes('ac') || a.includes('air') || a.includes('cool')) return 'snow'
-  if (a.includes('kitchen') || a.includes('cater') || a.includes('food')) return 'utensils'
+  if (a.includes('kitchen') || a.includes('cater') || a.includes('food') || a.includes('buffet') || a.includes('meal') || a.includes('dinner')) return 'utensils'
+  if (a.includes('photo') || a.includes('camera') || a.includes('video')) return 'camera'
+  if (a.includes('decor') || a.includes('balloon') || a.includes('flower') || a.includes('cake')) return 'party'
   if (a.includes('stage') || a.includes('mic')) return 'mic'
   if (a.includes('room') || a.includes('bed')) return 'bed'
   return 'check'

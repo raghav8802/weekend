@@ -19,13 +19,14 @@ public record PublicProperty(
         Integer nightPriceMin,
         Integer nightPriceMax,
         String hostFirstName,
-        boolean verified) {
+        boolean verified,
+        boolean featured,
+        boolean demo) {
 
     public static PublicProperty from(Property p) {
-        String first = p.hostName().trim().split("\\s+")[0];
         return new PublicProperty(p.slug(), p.name(), p.area(), p.description(), p.houseRules(),
                 p.maxGuests(), p.bedrooms(), p.hasPool(), p.amenities(), p.photoUrls(),
                 p.dayUsePriceMin(), p.dayUsePriceMax(), p.nightPriceMin(), p.nightPriceMax(),
-                first, p.verifiedAt() != null);
+                p.hostFirstName(), p.verifiedAt() != null, p.isFeatured(), p.demo());
     }
 }

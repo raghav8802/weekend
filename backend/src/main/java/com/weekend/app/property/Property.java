@@ -1,5 +1,6 @@
 package com.weekend.app.property;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -30,5 +31,22 @@ public record Property(
         PropertyStatus status,
         OffsetDateTime verifiedAt,
         OffsetDateTime createdAt,
-        OffsetDateTime updatedAt) {
+        OffsetDateTime updatedAt,
+        Plan plan,
+        LocalDate planUntil,
+        OffsetDateTime boostedUntil,
+        boolean demo) {
+
+    /** Guests see a farmhouse only when the team has verified it and its plan is active. */
+    public boolean isListed(LocalDate today) {
+        return status == PropertyStatus.LIVE && planUntil != null && !planUntil.isBefore(today);
+    }
+
+    public boolean isFeatured() {
+        return boostedUntil != null && boostedUntil.isAfter(OffsetDateTime.now());
+    }
+
+    public String hostFirstName() {
+        return hostName.trim().split("\\s+")[0];
+    }
 }

@@ -89,7 +89,7 @@ export function SearchPage() {
             Farmhouses near Delhi,
             <br /> for every celebration
           </h1>
-          <p className="hero-sub">Day-outs, birthdays, New Year and weekend stays. Talk to the host directly — no booking fee.</p>
+          <p className="hero-sub">Day-outs, birthdays, New Year and weekend stays. Book with a money-back guarantee, or talk to the host directly.</p>
 
           <form className="searchbar" onSubmit={onSubmit}>
             <label className="sb-field">

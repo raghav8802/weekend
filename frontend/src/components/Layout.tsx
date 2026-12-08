@@ -1,4 +1,7 @@
-import { Link, Outlet, useLocation } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { useSite } from '../site'
+import { Icon } from './Icon'
 
 const YEAR = new Date().getFullYear()
 
@@ -16,18 +19,94 @@ export function Logo() {
   )
 }
 
+interface InstallPrompt extends Event {
+  prompt: () => Promise<void>
+}
+
+/** "Install app" appears when the browser offers to add the site to the home screen. */
+function useInstallPrompt() {
+  const [prompt, setPrompt] = useState<InstallPrompt | null>(null)
+  useEffect(() => {
+    const on = (e: Event) => {
+      e.preventDefault()
+      setPrompt(e as InstallPrompt)
+    }
+    window.addEventListener('beforeinstallprompt', on)
+    return () => window.removeEventListener('beforeinstallprompt', on)
+  }, [])
+  return prompt
+    ? async () => {
+        await prompt.prompt()
+        setPrompt(null)
+      }
+    : null
+}
+
+function AccountButton() {
+  const { me, ensureLogin } = useSite()
+  if (me) {
+    const initial = (me.name ?? '').trim().slice(0, 1).toUpperCase() || <Icon name="user" size={16} />
+    return (
+      <Link to="/account" className="account-btn" aria-label="Your account">
+        <Icon name="menu" size={16} />
+        <span className="avatar avatar-sm">{initial}</span>
+      </Link>
+    )
+  }
+  return (
+    <button type="button" className="account-btn" onClick={() => ensureLogin()} aria-label="Log in">
+      <Icon name="menu" size={16} />
+      <span className="avatar avatar-sm avatar-empty">
+        <Icon name="user" size={16} />
+      </span>
+      <span className="account-label">Log in</span>
+    </button>
+  )
+}
+
 export function Layout() {
   const { pathname } = useLocation()
-  const staff = pathname.startsWith('/admin') || pathname.startsWith('/host')
+  const { config } = useSite()
+  const install = useInstallPrompt()
+  const team = pathname.startsWith('/admin')
+  const hostPage = pathname.startsWith('/host/')
+  const staff = team || hostPage
+  const demo = config?.demo.seed || config?.demo.payments
+
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [pathname])
+
   return (
     <div className="app">
+      {demo && !team && (
+        <div className="demo-banner">
+          Demo version: sample farmhouses, test payments and on-screen login codes. Nothing here is a real booking.
+        </div>
+      )}
       <header className="header">
         <div className="container header-inner">
           <Logo />
           {staff ? (
-            <span className="header-note">{pathname.startsWith('/admin') ? 'Team' : 'Host'} dashboard</span>
+            <span className="header-note">{team ? 'Team' : 'Host'} dashboard</span>
           ) : (
-            <span className="header-note">Verified farmhouses in Delhi NCR · 0% commission</span>
+            <nav className="nav" aria-label="Main">
+              <NavLink to="/how-it-works" className="nav-link hide-sm">
+                How it works
+              </NavLink>
+              <NavLink to="/list-your-farmhouse" className="nav-link hide-sm">
+                List your farmhouse
+              </NavLink>
+              <NavLink to="/host" end className="nav-link hide-sm">
+                Host login
+              </NavLink>
+              {install && (
+                <button type="button" className="nav-link install-btn" onClick={install}>
+                  <Icon name="download" size={16} /> <span>Install app</span>
+                </button>
+              )}
+              <AccountButton />
+            </nav>
           )}
         </div>
       </header>
@@ -41,19 +120,67 @@ export function Layout() {
             <p className="muted">Farmhouses for day-outs, parties and stays across Delhi, Gurugram, Noida and Faridabad.</p>
           </div>
           <div>
-            <h4>Booking safely</h4>
-            <p className="muted">
-              When you call or message a host, the booking is agreed directly between you and them. Visit or video-call
-              the farmhouse before paying any advance.
-            </p>
+            <h4>Guests</h4>
+            <ul className="footer-links">
+              <li><Link to="/">Find a farmhouse</Link></li>
+              <li><Link to="/how-it-works">How booking works</Link></li>
+              <li><Link to="/how-it-works#cancellation">Cancellation policy</Link></li>
+              <li><Link to="/account">Your trips</Link></li>
+            </ul>
           </div>
           <div>
-            <h4>For hosts</h4>
-            <p className="muted">List your farmhouse with zero commission. Founding hosts list free for 12 months.</p>
+            <h4>Hosts</h4>
+            <ul className="footer-links">
+              <li><Link to="/list-your-farmhouse">List your farmhouse</Link></li>
+              <li><Link to="/list-your-farmhouse#plans">Plans and prices</Link></li>
+              <li><Link to="/host">Host login</Link></li>
+              <li><Link to="/admin">Team login</Link></li>
+            </ul>
+          </div>
+          <div>
+            <h4>Booking safely</h4>
+            <p className="muted">
+              Pay on {config?.brandName ?? 'Weekend'} to get the booking guarantee. If you deal with a host directly, visit or video-call the farmhouse before paying any advance.
+            </p>
           </div>
         </div>
-        <div className="container footer-base muted">© {YEAR} weekend</div>
+        <div className="container footer-base muted">
+          © {YEAR} weekend · 0% commission on bookings
+        </div>
       </footer>
+      <MobileNav staff={staff} />
     </div>
+  )
+}
+
+/** App-style tab bar on phones. */
+function MobileNav({ staff }: { staff: boolean }) {
+  const { me, ensureLogin } = useSite()
+  const { pathname } = useLocation()
+  if (staff || pathname.startsWith('/farmhouse/')) return null
+  return (
+    <nav className="tabbar" aria-label="App">
+      <NavLink to="/" end>
+        <Icon name="search" size={22} />
+        <span>Explore</span>
+      </NavLink>
+      <NavLink to="/account" end onClick={(e) => {
+        if (!me) {
+          e.preventDefault()
+          ensureLogin()
+        }
+      }}>
+        <Icon name="ticket" size={22} />
+        <span>Trips</span>
+      </NavLink>
+      <NavLink to="/list-your-farmhouse">
+        <Icon name="home" size={22} />
+        <span>Host</span>
+      </NavLink>
+      <NavLink to="/how-it-works">
+        <Icon name="shield" size={22} />
+        <span>Help</span>
+      </NavLink>
+    </nav>
   )
 }

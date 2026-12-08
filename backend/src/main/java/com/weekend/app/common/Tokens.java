@@ -23,8 +23,38 @@ public final class Tokens {
 
     /** Short lead code such as "WK-7QH3XM" put in the guest's WhatsApp message. */
     public static String leadReference() {
-        StringBuilder sb = new StringBuilder("WK-");
-        for (int i = 0; i < 6; i++) {
+        return code("WK-", 6);
+    }
+
+    /** Booking code such as "BK-7QH3XM", shown to the guest and the host. */
+    public static String bookingReference() {
+        return code("BK-", 6);
+    }
+
+    /** Payment code such as "PAY-7QH3XM2K". */
+    public static String paymentReference() {
+        return code("PAY-", 8);
+    }
+
+    /** Six-digit login code. */
+    public static String otp() {
+        return String.format("%06d", RANDOM.nextInt(1_000_000));
+    }
+
+    /** Hex SHA-256, for storing login codes and session tokens without keeping the secret itself. */
+    public static String sha256(String text) {
+        try {
+            byte[] hash = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(hash);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static String code(String prefix, int length) {
+        StringBuilder sb = new StringBuilder(prefix);
+        for (int i = 0; i < length; i++) {
             sb.append(REFERENCE_ALPHABET[RANDOM.nextInt(REFERENCE_ALPHABET.length)]);
         }
         return sb.toString();

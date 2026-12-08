@@ -40,6 +40,27 @@ public class AvailabilityRepository {
                 .query(MAPPER).single();
     }
 
+    /** Blocks the dates of a paid platform booking. */
+    public AvailabilityBlock insertForBooking(UUID propertyId, LocalDate start, LocalDate endExclusive, UUID bookingId,
+                                              String note) {
+        return jdbc.sql("""
+                INSERT INTO availability_blocks (id, property_id, start_date, end_date, source, booking_id, note)
+                VALUES (:id, :propertyId, :start, :end, 'PLATFORM_BOOKING', :bookingId, :note)
+                RETURNING *
+                """)
+                .param("id", UUID.randomUUID())
+                .param("propertyId", propertyId)
+                .param("start", start)
+                .param("end", endExclusive)
+                .param("bookingId", bookingId)
+                .param("note", note)
+                .query(MAPPER).single();
+    }
+
+    public void deleteForBooking(UUID bookingId) {
+        jdbc.sql("DELETE FROM availability_blocks WHERE booking_id = :id").param("id", bookingId).update();
+    }
+
     public boolean overlaps(UUID propertyId, LocalDate start, LocalDate endExclusive) {
         return jdbc.sql("""
                 SELECT EXISTS (SELECT 1 FROM availability_blocks
@@ -50,7 +71,11 @@ public class AvailabilityRepository {
     }
 
     public int delete(UUID id, UUID propertyId) {
-        return jdbc.sql("DELETE FROM availability_blocks WHERE id = :id AND property_id = :propertyId")
+        // Dates of a paid platform booking are freed only by cancelling the booking.
+        return jdbc.sql("""
+                DELETE FROM availability_blocks
+                WHERE id = :id AND property_id = :propertyId AND source <> 'PLATFORM_BOOKING'
+                """)
                 .param("id", id).param("propertyId", propertyId).update();
     }
 
@@ -84,6 +109,7 @@ public class AvailabilityRepository {
                 rs.getObject("end_date", LocalDate.class),
                 BlockSource.valueOf(rs.getString("source")),
                 rs.getObject("lead_id", UUID.class),
+                rs.getObject("booking_id", UUID.class),
                 rs.getString("note"),
                 rs.getObject("created_at", OffsetDateTime.class));
     }

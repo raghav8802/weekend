@@ -48,13 +48,17 @@ public class PropertyRepository {
                 .param("slug", slug).query(Boolean.class).single();
     }
 
+    /** SQL for "guests can see it": verified and the plan has not run out. */
+    private static final String LISTED = "p.status = 'LIVE' AND p.plan_until >= :today";
+
     /**
-     * Live farmhouses that fit the group and, when a date is given, are free for
-     * every day in [date, date + nights).
+     * Listed farmhouses that fit the group and, when a date is given, are free for
+     * every day in [date, date + nights). Boosted listings come first.
      */
-    public List<Property> searchLive(String area, Integer guests, LocalDate date, int nights) {
-        StringBuilder sql = new StringBuilder("SELECT p.* FROM properties p WHERE p.status = 'LIVE'");
+    public List<Property> searchLive(String area, Integer guests, LocalDate date, int nights, LocalDate today) {
+        StringBuilder sql = new StringBuilder("SELECT p.* FROM properties p WHERE " + LISTED);
         Map<String, Object> params = new LinkedHashMap<>();
+        params.put("today", today);
         if (area != null && !area.isBlank()) {
             sql.append(" AND lower(p.area) = lower(:area)");
             params.put("area", area.trim());
@@ -69,30 +73,57 @@ public class PropertyRepository {
             params.put("startDate", date);
             params.put("endDate", date.plusDays(nights));
         }
-        sql.append(" ORDER BY p.verified_at DESC NULLS LAST, p.name");
+        sql.append(" ORDER BY (p.boosted_until > now()) DESC NULLS LAST, p.verified_at DESC NULLS LAST, p.name");
         return jdbc.sql(sql.toString()).params(params).query(MAPPER).list();
     }
 
-    public List<String> liveAreas() {
-        return jdbc.sql("SELECT DISTINCT area FROM properties WHERE status = 'LIVE' ORDER BY area")
-                .query(String.class).list();
+    public List<String> liveAreas(LocalDate today) {
+        return jdbc.sql("SELECT DISTINCT p.area FROM properties p WHERE " + LISTED + " ORDER BY p.area")
+                .param("today", today).query(String.class).list();
+    }
+
+    public List<Property> findByHostPhone(String phone) {
+        return jdbc.sql("SELECT * FROM properties WHERE host_phone = :phone ORDER BY name")
+                .param("phone", phone).query(MAPPER).list();
+    }
+
+    public int countFounding() {
+        return jdbc.sql("SELECT count(*) FROM properties WHERE plan = 'FOUNDING'").query(Integer.class).single();
+    }
+
+    public boolean anyDemo() {
+        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM properties WHERE is_demo)").query(Boolean.class).single();
+    }
+
+    public void updatePlan(UUID id, Plan plan, LocalDate until) {
+        jdbc.sql("UPDATE properties SET plan = :plan, plan_until = :until, updated_at = now() WHERE id = :id")
+                .param("plan", plan.name()).param("until", until).param("id", id).update();
+    }
+
+    public void updateBoost(UUID id, OffsetDateTime until) {
+        jdbc.sql("UPDATE properties SET boosted_until = :until, updated_at = now() WHERE id = :id")
+                .param("until", until).param("id", id).update();
     }
 
     public void insert(Property p) {
         jdbc.sql("""
                 INSERT INTO properties (id, slug, name, area, address, latitude, longitude, description,
                     house_rules, max_guests, bedrooms, has_pool, amenities, photo_urls, day_use_price_min,
-                    day_use_price_max, night_price_min, night_price_max, host_name, host_phone, host_token, status)
+                    day_use_price_max, night_price_min, night_price_max, host_name, host_phone, host_token, status,
+                    plan, plan_until, is_demo)
                 VALUES (:id, :slug, :name, :area, :address, :latitude, :longitude, :description, :houseRules,
                     :maxGuests, :bedrooms, :hasPool, CAST(:amenities AS text[]), CAST(:photoUrls AS text[]),
                     :dayUsePriceMin, :dayUsePriceMax, :nightPriceMin, :nightPriceMax, :hostName, :hostPhone,
-                    :hostToken, :status)
+                    :hostToken, :status, :plan, :planUntil, :demo)
                 """)
                 .params(detailParams(p))
                 .param("id", p.id())
                 .param("slug", p.slug())
                 .param("hostToken", p.hostToken())
                 .param("status", p.status().name())
+                .param("plan", p.plan().name())
+                .param("planUntil", p.planUntil())
+                .param("demo", p.demo())
                 .update();
     }
 
@@ -178,7 +209,11 @@ public class PropertyRepository {
                 PropertyStatus.valueOf(rs.getString("status")),
                 rs.getObject("verified_at", OffsetDateTime.class),
                 rs.getObject("created_at", OffsetDateTime.class),
-                rs.getObject("updated_at", OffsetDateTime.class));
+                rs.getObject("updated_at", OffsetDateTime.class),
+                Plan.valueOf(rs.getString("plan")),
+                rs.getObject("plan_until", LocalDate.class),
+                rs.getObject("boosted_until", OffsetDateTime.class),
+                rs.getBoolean("is_demo"));
     }
 
     private static List<String> strings(Array array) throws SQLException {

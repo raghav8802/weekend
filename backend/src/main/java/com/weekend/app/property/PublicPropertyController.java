@@ -2,6 +2,7 @@ package com.weekend.app.property;
 
 import com.weekend.app.availability.AvailabilityRepository;
 import com.weekend.app.common.ApiException;
+import com.weekend.app.lead.LeadService;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.time.LocalDate;
@@ -36,12 +37,12 @@ public class PublicPropertyController {
             @RequestParam(required = false) @Min(1) @Max(2000) Integer guests,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(defaultValue = "1") @Min(1) @Max(30) int nights) {
-        return properties.searchLive(area, guests, date, nights).stream().map(PublicProperty::from).toList();
+        return properties.searchLive(area, guests, date, nights, today()).stream().map(PublicProperty::from).toList();
     }
 
     @GetMapping("/areas")
     public List<String> areas() {
-        return properties.liveAreas();
+        return properties.liveAreas(today());
     }
 
     @GetMapping("/properties/{slug}")
@@ -63,7 +64,11 @@ public class PublicPropertyController {
 
     private Property live(String slug) {
         return properties.findBySlug(slug)
-                .filter(p -> p.status() == PropertyStatus.LIVE)
+                .filter(p -> p.isListed(today()))
                 .orElseThrow(() -> ApiException.notFound("Farmhouse"));
+    }
+
+    private static LocalDate today() {
+        return LocalDate.now(LeadService.INDIA);
     }
 }

@@ -22,9 +22,13 @@ export interface PublicProperty {
   nightPriceMax?: number
   hostFirstName: string
   verified: boolean
+  featured: boolean
+  demo: boolean
 }
 
-export interface AdminProperty extends Omit<PublicProperty, 'hostFirstName' | 'verified'> {
+export type Plan = 'NONE' | 'FOUNDING' | 'MONTHLY' | 'YEARLY'
+
+export interface AdminProperty extends Omit<PublicProperty, 'hostFirstName' | 'verified' | 'featured' | 'demo'> {
   id: string
   address: string
   latitude?: number
@@ -35,11 +39,15 @@ export interface AdminProperty extends Omit<PublicProperty, 'hostFirstName' | 'v
   status: PropertyStatus
   verifiedAt?: string
   createdAt: string
+  plan: Plan
+  planUntil?: string
+  boostedUntil?: string
+  demo: boolean
 }
 
 export type PropertyForm = Omit<
   AdminProperty,
-  'id' | 'slug' | 'hostToken' | 'status' | 'verifiedAt' | 'createdAt'
+  'id' | 'slug' | 'hostToken' | 'status' | 'verifiedAt' | 'createdAt' | 'plan' | 'planUntil' | 'boostedUntil' | 'demo'
 >
 
 export interface Lead {
@@ -65,18 +73,146 @@ export interface LeadRequest {
   channel: Channel
 }
 
+export interface Allowance {
+  freeLimit: number
+  freeUsed: number
+  credits: number
+  passUntil?: string
+  nextFreeOn?: string
+  packSize: number
+  packPrice: number
+  passPrice: number
+}
+
 export interface LeadResponse {
   reference: string
-  contactUrl: string
+  contactUrl?: string
   message: string
+  hostPhone?: string
+  demo: boolean
+  charge: 'FREE' | 'REPEAT' | 'CREDIT' | 'PASS'
+  allowance: Allowance
 }
 
 export interface HostBlock {
   id: string
   fromDate: string
   toDate: string
-  source: 'HOST_BLOCKED' | 'DIRECT_CONFIRMED'
+  source: 'HOST_BLOCKED' | 'DIRECT_CONFIRMED' | 'PLATFORM_BOOKING'
   note?: string
+}
+
+export type AddonUnit = 'FLAT' | 'PER_GUEST'
+
+export interface Addon {
+  id: string
+  name: string
+  description: string
+  price: number
+  unit: AddonUnit
+  active?: boolean
+}
+
+export type BookingSlot = 'DAY_USE' | 'NIGHT'
+export type BookingStatus = 'PENDING_PAYMENT' | 'CONFIRMED' | 'CANCELLED'
+
+export interface BookingLine {
+  addonId: string
+  name: string
+  unit: AddonUnit
+  unitPrice: number
+  quantity: number
+  amount: number
+}
+
+export interface Quote {
+  unitPrice: number
+  units: number
+  rent: number
+  addons: BookingLine[]
+  addonsTotal: number
+  fee: number
+  feeGst: number
+  total: number
+  fullRefundUntil: string
+  halfRefundUntil: string
+  available: boolean
+}
+
+export interface QuoteRequest {
+  slotType: BookingSlot
+  startDate: string
+  nights?: number
+  guests: number
+  addons?: { addonId: string; quantity?: number }[]
+}
+
+export interface Booking {
+  reference: string
+  status: BookingStatus
+  propertySlug: string
+  propertyName: string
+  propertyArea: string
+  photoUrl?: string
+  slotType: BookingSlot
+  startDate: string
+  endDate: string
+  nights: number
+  guests: number
+  rent: number
+  addons: BookingLine[]
+  addonsTotal: number
+  fee?: number
+  feeGst?: number
+  total?: number
+  addonCommission?: number
+  payoutAmount: number
+  payoutStatus?: 'NONE' | 'PENDING' | 'PAID'
+  guestName: string
+  guestPhone?: string
+  hostFirstName: string
+  hostPhone?: string
+  demo: boolean
+  cancelledBy?: 'GUEST' | 'HOST' | 'TEAM' | 'SYSTEM'
+  cancelReason?: string
+  refundAmount: number
+  refundIfCancelledNow?: number
+  fullRefundUntil: string
+  halfRefundUntil: string
+  createdAt: string
+}
+
+export interface Started {
+  reference: string
+  paymentReference: string
+  amount: number
+}
+
+export interface Checkout {
+  paymentReference: string
+  amount: number
+  description: string
+}
+
+export interface PaymentView {
+  reference: string
+  purpose: 'BOOKING' | 'CONTACT_PACK' | 'PLANNER_PASS' | 'SUBSCRIPTION' | 'BOOST'
+  amount: number
+  gst: number
+  status: 'CREATED' | 'PAID' | 'FAILED' | 'REFUNDED' | 'PARTLY_REFUNDED'
+  demo: boolean
+  description: string
+}
+
+export interface HostPlan {
+  plan: Plan
+  planUntil?: string
+  listed: boolean
+  boostedUntil?: string
+  monthlyPrice: number
+  yearlyPrice: number
+  boostPerWeek: number
+  addonCommissionPercent: number
 }
 
 export interface HostView {
@@ -85,6 +221,118 @@ export interface HostView {
   summary: { total: number; booked: number; lastThirtyDays: number }
   leads: Lead[]
   blocks: HostBlock[]
+  plan: HostPlan
+  addons: Addon[]
+  bookings: Booking[]
+  earnings: { bookings: number; upcoming: number; payoutPending: number; paidOut: number }
+  billing: { reference: string; purpose: 'SUBSCRIPTION' | 'BOOST'; detail: string; amount: number; paidAt: string }[]
+}
+
+export interface Me {
+  phone: string
+  name?: string
+  contacts: Allowance
+  hosting: number
+}
+
+export interface GuestContact {
+  reference: string
+  propertyName: string
+  propertySlug: string
+  hostFirstName: string
+  hostPhone?: string
+  demo: boolean
+  eventDate: string
+  nights: number
+  guests: number
+  slotType: SlotType
+  channel: Channel
+  charge: string
+  createdAt: string
+}
+
+export interface Hosting {
+  name: string
+  area: string
+  slug: string
+  hostToken: string
+  status: PropertyStatus
+}
+
+export interface Pricing {
+  freeContactsPerMonth: number
+  contactPackSize: number
+  contactPackPrice: number
+  plannerPassPrice: number
+  protectionFeePercent: number
+  protectionFeeMin: number
+  gstPercent: number
+  addonCommissionPercent: number
+  planMonthly: number
+  planYearly: number
+  boostPerWeek: number
+  foundingSlots: number
+}
+
+export interface SiteConfig {
+  brandName: string
+  pricing: Pricing
+  demo: { seed: boolean; otpOnScreen: boolean; payments: boolean }
+}
+
+export interface GuestSummary {
+  id: string
+  phone: string
+  name?: string
+  contactCredits: number
+  unlimitedUntil?: string
+  contacts: number
+  bookings: number
+  createdAt: string
+}
+
+export interface RevenueStream {
+  key: string
+  label: string
+  count: number
+  gross: number
+  gst: number
+  net: number
+}
+
+export interface RevenuePeriod {
+  label: string
+  streams: RevenueStream[]
+  gross: number
+  gst: number
+  net: number
+}
+
+export interface Revenue {
+  thisMonth: RevenuePeriod
+  allTime: RevenuePeriod
+  bookingValue: number
+  payoutsPending: number
+  payoutsPaid: number
+  refunds: number
+  liveListings: number
+  foundingListings: number
+  paidListings: number
+  boosted: number
+  guests: number
+  contactsThisMonth: number
+}
+
+export interface HostApplication {
+  id: string
+  name: string
+  phone: string
+  farmhouseName: string
+  area: string
+  maxGuests?: number
+  message?: string
+  status: 'NEW' | 'CONTACTED' | 'LISTED' | 'REJECTED'
+  createdAt: string
 }
 
 export class ApiError extends Error {
@@ -98,10 +346,17 @@ export class ApiError extends Error {
   }
 }
 
+// The logged-in guest's session token, kept by auth.tsx.
+let sessionToken: string | null = null
+export function setSessionToken(token: string | null) {
+  sessionToken = token
+}
+
 async function request<T>(path: string, init: RequestInit = {}, auth?: string): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (init.body) headers['Content-Type'] = 'application/json'
   if (auth) headers['Authorization'] = `Basic ${auth}`
+  else if (sessionToken) headers['Authorization'] = `Bearer ${sessionToken}`
   const res = await fetch(path, { ...init, headers: { ...headers, ...(init.headers as object) } })
   if (!res.ok) {
     let message = 'Something went wrong. Please try again.'
@@ -149,6 +404,47 @@ export const getBlockedDates = (slug: string, from: string, to: string) =>
 export const createLead = (slug: string, body: LeadRequest) =>
   request<LeadResponse>(`/api/properties/${encodeURIComponent(slug)}/leads`, post(body))
 
+export const getAddons = (slug: string) => request<Addon[]>(`/api/properties/${encodeURIComponent(slug)}/addons`)
+export const getQuote = (slug: string, body: QuoteRequest) =>
+  request<Quote>(`/api/properties/${encodeURIComponent(slug)}/quote`, post(body))
+export const startBooking = (slug: string, guestName: string, stay: QuoteRequest) =>
+  request<Started>(`/api/properties/${encodeURIComponent(slug)}/bookings`, post({ guestName, stay }))
+export const getBooking = (ref: string) => request<Booking>(`/api/bookings/${encodeURIComponent(ref)}`)
+export const retryBookingPayment = (ref: string) =>
+  request<Started>(`/api/bookings/${encodeURIComponent(ref)}/pay`, { method: 'POST' })
+export const cancelBooking = (ref: string) =>
+  request<Booking>(`/api/bookings/${encodeURIComponent(ref)}/cancel`, { method: 'POST' })
+
+export const getConfig = () => request<SiteConfig>('/api/config')
+export const applyAsHost = (body: {
+  name: string
+  phone: string
+  farmhouseName: string
+  area: string
+  maxGuests?: number
+  message?: string
+}) => request<void>('/api/host-applications', post(body))
+
+// --- payments ---
+
+export const getPayment = (ref: string) => request<PaymentView>(`/api/payments/${encodeURIComponent(ref)}`)
+export const demoCompletePayment = (ref: string, success: boolean) =>
+  request<PaymentView>(`/api/payments/${encodeURIComponent(ref)}/demo-complete`, post({ success }))
+
+// --- guest account ---
+
+export const sendLoginCode = (phone: string) => request<{ phone: string; demoCode?: string }>('/api/auth/code', post({ phone }))
+export const verifyLoginCode = (phone: string, code: string) =>
+  request<{ token: string; me: Me }>('/api/auth/verify', post({ phone, code }))
+export const logoutSession = () => request<void>('/api/auth/logout', { method: 'POST' })
+export const getMe = () => request<Me>('/api/me')
+export const renameMe = (name: string) => request<Me>('/api/me', { method: 'PUT', body: JSON.stringify({ name }) })
+export const getMyContacts = () => request<GuestContact[]>('/api/me/contacts')
+export const getMyBookings = () => request<Booking[]>('/api/me/bookings')
+export const getMyHosting = () => request<Hosting[]>('/api/me/hosting')
+export const buyContactPack = () => request<Checkout>('/api/me/contact-pack', { method: 'POST' })
+export const buyPlannerPass = () => request<Checkout>('/api/me/planner-pass', { method: 'POST' })
+
 // --- hosts (secret link) ---
 
 const hostPath = (token: string) => `/api/host/${encodeURIComponent(token)}`
@@ -167,6 +463,17 @@ export const setLeadOutcome = (token: string, leadId: string, status: 'BOOKED' |
     post({ status }),
   )
 
+export const addAddon = (token: string, a: Omit<Addon, 'id'>) => request<Addon>(`${hostPath(token)}/addons`, post(a))
+export const updateAddon = (token: string, id: string, a: Omit<Addon, 'id'>) =>
+  request<Addon>(`${hostPath(token)}/addons/${id}`, { method: 'PUT', body: JSON.stringify(a) })
+export const deleteAddon = (token: string, id: string) =>
+  request<void>(`${hostPath(token)}/addons/${id}`, { method: 'DELETE' })
+export const buyHostPlan = (token: string, plan: 'MONTHLY' | 'YEARLY') =>
+  request<Checkout>(`${hostPath(token)}/plan`, post({ plan }))
+export const buyBoost = (token: string, weeks: number) => request<Checkout>(`${hostPath(token)}/boost`, post({ weeks }))
+export const hostCancelBooking = (token: string, ref: string, reason: string) =>
+  request<Booking>(`${hostPath(token)}/bookings/${encodeURIComponent(ref)}/cancel`, post({ reason }))
+
 // --- team (login) ---
 
 export const adminCheck = (auth: string) => request<void>('/api/admin/me', {}, auth)
@@ -180,3 +487,15 @@ export const adminSetStatus = (auth: string, id: string, status: PropertyStatus)
 export const adminRotateLink = (auth: string, id: string) =>
   request<AdminProperty>(`/api/admin/properties/${id}/rotate-host-link`, { method: 'POST' }, auth)
 export const adminLeads = (auth: string) => request<Lead[]>('/api/admin/leads', {}, auth)
+export const adminBookings = (auth: string) => request<Booking[]>('/api/admin/bookings', {}, auth)
+export const adminRefund = (auth: string, ref: string, reason: string) =>
+  request<Booking>(`/api/admin/bookings/${encodeURIComponent(ref)}/refund`, post({ reason }), auth)
+export const adminPayoutPaid = (auth: string, ref: string) =>
+  request<Booking>(`/api/admin/bookings/${encodeURIComponent(ref)}/payout-paid`, { method: 'POST' }, auth)
+export const adminGuests = (auth: string) => request<GuestSummary[]>('/api/admin/guests', {}, auth)
+export const adminRevenue = (auth: string) => request<Revenue>('/api/admin/revenue', {}, auth)
+export const adminApplications = (auth: string) => request<HostApplication[]>('/api/admin/applications', {}, auth)
+export const adminApplicationStatus = (auth: string, id: string, status: HostApplication['status']) =>
+  request<void>(`/api/admin/applications/${id}/status`, post({ status }), auth)
+export const adminSetPlan = (auth: string, id: string, plan: Plan) =>
+  request<AdminProperty>(`/api/admin/properties/${id}/plan`, post({ plan }), auth)

@@ -1,33 +1,62 @@
-# Weekend: farmhouse marketplace pilot (Delhi NCR)
+# Weekend: farmhouse marketplace (Delhi NCR)
 
-Pilot for the New Year 2027 launch. Guests find verified farmhouses and contact the host on WhatsApp or by phone.
-The platform takes **no payments** in this pilot: every booking is agreed directly between guest and host.
+Guests find verified farmhouses and either **book on the site** (protected payment, booking guarantee, cancellation
+policy) or **contact the host directly** on WhatsApp or by phone. Hosts keep 100% of the rent. The platform earns
+from host plans, boosts, contact packs, the planner pass, a protection fee on site bookings and a commission on add-ons.
 
 | Part | Stack | Folder |
 | --- | --- | --- |
 | API | Spring Boot 3.5 (Java 21), Spring JDBC, Flyway | `backend/` |
 | Database | PostgreSQL 16 (needs the `btree_gist` extension) | `backend/src/main/resources/db/migration` |
-| Web app | React 19 + TypeScript + Vite | `frontend/` |
+| Web app | React 19 + TypeScript + Vite, installable as an app (PWA) | `frontend/` |
 
-## What the pilot does
+The full guide for the team (every page, every rule, every price) is the *Weekend — Website Guide* doc.
 
-- **Guests** (`/`): search by area, date, nights and group size; open a listing; fill in name, date and guests;
-  tap *WhatsApp the host* or *Call the host*. The enquiry is logged first, then WhatsApp opens with a message that
-  carries a reference such as `WK-7QH3XM`.
-- **Hosts** (`/host/<secret link>`): see enquiries and how many became bookings, block dates, and answer
-  "did this enquiry become a booking?". A *yes* blocks the dates automatically.
-- **Team** (`/admin`): add a farmhouse after the property visit (hidden until marked *verified, go live*),
-  edit it, pause it, copy the host's secret link, make a new link, and see every lead.
+## What the site does
 
-Safeguards already in place:
+**Guests** (`/`, `/farmhouse/<slug>`, `/account`)
 
-- The host's number is never in listing data; it is only returned inside the contact link after an enquiry is logged.
-- Contact requests are limited per IP address per hour (`LEADS_PER_HOUR`, default 20) to stop number scraping.
-- Overlapping blocked dates are refused by the database itself (exclusion constraint).
-- Listings must show a price; host numbers must be valid Indian mobiles; photo links must be `https://`.
+- Log in with a mobile number and a 6-digit code (OTP). Sessions last 60 days.
+- *Book safely*: pick date and guests, add DJ / catering / decoration, pay rent + add-ons + protection fee
+  (5% of rent, minimum ₹299, plus 18% GST). Dates are blocked as soon as the payment goes through.
+- Cancellation: 7+ days before, everything back except the fee; 3–6 days, half the rent and all add-ons; under 3 days,
+  add-ons only. If the host or team cancels, everything comes back, fee included.
+- *Contact host*: 10 free contacts in any 30 days (asking the same farmhouse again is free), then ₹99 for 10 more
+  (never expire) or the ₹999 planner pass (unlimited for 30 days).
 
-Left for later phases (see the business plan): masked numbers (Exotel), OTP login and contact credits, protected
-booking with payments, subscriptions, boosts, add-ons.
+**Hosts** (`/host` to log in with the listing's mobile number, or the private `/host/<link>`)
+
+- Overview with payouts, bookings, enquiries, calendar, add-ons, plan and boost.
+- Plans: the first 50 farmhouses list free for 12 months; then ₹1,999 a month or ₹19,999 a year. A listing is hidden
+  once its plan runs out.
+- Boost: ₹499 a week to show first in search with a *Featured* tag.
+- Payout per booking = rent + add-ons − 12% of add-ons, marked paid by the team after the stay.
+
+**Team** (`/admin`): revenue by stream, farmhouses (plans, status, host links), bookings (refunds, payouts), leads,
+guests and host sign-up requests from `/list-your-farmhouse`.
+
+**App**: the site has a web app manifest and a service worker, so phones offer *Install app* / *Add to home screen*.
+
+Safeguards: host numbers are never in listing data; contact requests are rate-limited per IP; overlapping dates are
+refused by the database; OTP codes and session tokens are stored only as hashes; payments are idempotent.
+
+## Demo mode (on by default)
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `DEMO_DATA` | `true` | On an empty database, adds 12 sample farmhouses, add-ons, 4 guests, enquiries, bookings and payments |
+| `DEMO_OTP` | `true` | Shows the login code on screen instead of sending an SMS |
+| `DEMO_PAYMENTS` | `true` | Payments open a test checkout (Pay / Simulate a failed payment) instead of a real gateway |
+
+Demo logins: guests `90000 00001` to `90000 00004` (Priya, Rahul, Aisha, Dev Planners); hosts `90000 00101` to
+`90000 00112` (one per sample farmhouse). Sample listings never show a real WhatsApp number.
+
+### Before real guests use it
+
+1. Connect an SMS provider for OTP codes, then set `DEMO_OTP=false`.
+2. Connect Razorpay (its webhook calls `PaymentService.complete`), then set `DEMO_PAYMENTS=false`.
+3. Set `DEMO_DATA=false` and remove the sample farmhouses from the team dashboard.
+4. Set a strong `ADMIN_PASSWORD` and move off Render's free plan.
 
 ## Run it locally
 
@@ -81,7 +110,11 @@ The app accepts either `DATABASE_URL` (`postgres://user:pass@host:port/db`, as h
 | `ADMIN_USER` / `ADMIN_PASSWORD` | `admin` / `change-me` | Team login. **Always set the password.** |
 | `BRAND_NAME` | `Weekend` | Name used in the WhatsApp message |
 | `LEADS_PER_HOUR` | `20` | Contact requests allowed per IP per hour |
+| `FREE_CONTACTS` | `10` | Free host contacts per guest in any 30 days |
+| `DEMO_DATA` / `DEMO_OTP` / `DEMO_PAYMENTS` | `true` | Demo mode, see above |
 | `PORT` | `8080` | API port |
+
+Prices and percentages live under `app.pricing` in `backend/src/main/resources/application.yml`.
 
 Behind a load balancer, also set `server.forward-headers-strategy=native` so the rate limit sees the guest's real IP.
 
@@ -101,12 +134,17 @@ cd frontend && npm run build && npm run lint
 
 | Method and path | Who | Purpose |
 | --- | --- | --- |
-| `GET /api/properties?area=&date=&nights=&guests=` | Public | Search live farmhouses free on those dates |
-| `GET /api/areas` | Public | Areas with live listings |
-| `GET /api/properties/{slug}` | Public | One listing (no host contact details) |
-| `GET /api/properties/{slug}/blocked-dates?from=&to=` | Public | Booked days, for the calendar |
-| `POST /api/properties/{slug}/leads` | Public | Log an enquiry; returns the WhatsApp or `tel:` link |
-| `GET /api/host/{token}` | Host link | Summary, enquiries, blocked dates |
-| `POST /api/host/{token}/blocks`, `DELETE …/blocks/{id}` | Host link | Block or unblock dates |
-| `POST /api/host/{token}/leads/{id}/outcome` | Host link | Mark an enquiry booked or not booked |
-| `/api/admin/**` | Team login | Manage listings, statuses, host links, leads |
+| `GET /api/config` | Public | Brand, prices and demo flags |
+| `GET /api/properties?area=&date=&nights=&guests=` | Public | Search listed farmhouses free on those dates (boosted first) |
+| `GET /api/areas`, `GET /api/properties/{slug}` | Public | Areas; one listing (no host contact details) |
+| `GET /api/properties/{slug}/blocked-dates`, `…/addons` | Public | Booked days; add-ons |
+| `POST /api/auth/code`, `/api/auth/verify`, `/api/auth/logout` | Public | OTP login |
+| `GET/PUT /api/me`, `GET /api/me/contacts`, `/api/me/bookings`, `/api/me/hosting` | Guest | Account, credits, trips, own farmhouses |
+| `POST /api/me/contact-pack`, `/api/me/planner-pass` | Guest | Buy contacts |
+| `POST /api/properties/{slug}/leads` | Guest | Log an enquiry (uses a free contact, credit or pass) |
+| `POST /api/properties/{slug}/quote`, `POST /api/properties/{slug}/bookings` | Guest | Price and create a booking |
+| `GET /api/bookings/{ref}`, `POST …/pay`, `POST …/cancel` | Guest | View, pay, cancel |
+| `GET /api/payments/{ref}`, `POST …/demo-complete` | Payer | Checkout (demo gateway) |
+| `POST /api/host-applications` | Public | "List your farmhouse" form |
+| `GET /api/host/{token}` and below | Host | Dashboard, blocks, lead outcomes, add-ons, `/plan`, `/boost`, booking cancel |
+| `/api/admin/**` | Team login | Listings, plans, bookings, refunds, payouts, guests, sign-ups, `/revenue` |

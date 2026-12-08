@@ -1,6 +1,16 @@
 package com.weekend.app.host;
 
 import com.weekend.app.availability.AvailabilityBlock;
+import com.weekend.app.booking.Addon;
+import com.weekend.app.booking.AddonRepository;
+import com.weekend.app.booking.BookingService;
+import com.weekend.app.booking.BookingService.BookingView;
+import com.weekend.app.config.AppProperties;
+import com.weekend.app.payment.Payment;
+import com.weekend.app.payment.Payment.Purpose;
+import com.weekend.app.payment.PaymentRepository;
+import com.weekend.app.payment.PaymentService;
+import com.weekend.app.property.Plan;
 import com.weekend.app.availability.AvailabilityBlock.BlockSource;
 import com.weekend.app.availability.AvailabilityRepository;
 import com.weekend.app.common.ApiException;
@@ -13,7 +23,11 @@ import com.weekend.app.property.PropertyRepository;
 import com.weekend.app.property.PublicProperty;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import java.time.OffsetDateTime;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -25,6 +39,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -43,11 +58,23 @@ public class HostController {
     private final PropertyRepository properties;
     private final LeadRepository leads;
     private final AvailabilityRepository availability;
+    private final AddonRepository addons;
+    private final BookingService bookings;
+    private final PaymentService payments;
+    private final PaymentRepository paymentRecords;
+    private final AppProperties props;
 
-    public HostController(PropertyRepository properties, LeadRepository leads, AvailabilityRepository availability) {
+    public HostController(PropertyRepository properties, LeadRepository leads, AvailabilityRepository availability,
+                          AddonRepository addons, BookingService bookings, PaymentService payments,
+                          PaymentRepository paymentRecords, AppProperties props) {
         this.properties = properties;
         this.leads = leads;
         this.availability = availability;
+        this.addons = addons;
+        this.bookings = bookings;
+        this.payments = payments;
+        this.paymentRecords = paymentRecords;
+        this.props = props;
     }
 
     public record HostBlock(UUID id, LocalDate fromDate, LocalDate toDate, BlockSource source, String note) {
@@ -59,8 +86,41 @@ public class HostController {
     public record LeadSummary(int total, int booked, int lastThirtyDays) {
     }
 
+    /** The listing plan and boost, with what renewing costs. */
+    public record PlanView(Plan plan, LocalDate planUntil, boolean listed, OffsetDateTime boostedUntil,
+                           int monthlyPrice, int yearlyPrice, int boostPerWeek, int addonCommissionPercent) {
+    }
+
+    public record Earnings(int bookings, int upcoming, int payoutPending, int paidOut) {
+    }
+
+    public record BillingLine(String reference, Purpose purpose, String detail, int amount, OffsetDateTime paidAt) {
+    }
+
     public record HostView(PublicProperty property, String status, LeadSummary summary, List<Lead> leads,
-                           List<HostBlock> blocks) {
+                           List<HostBlock> blocks, PlanView plan, List<Addon> addons, List<BookingView> bookings,
+                           Earnings earnings, List<BillingLine> billing) {
+    }
+
+    public record AddonForm(@NotBlank @jakarta.validation.constraints.Size(max = 80) String name,
+                            @jakarta.validation.constraints.Size(max = 300) String description,
+                            @Min(1) @Max(1_000_000) int price, @NotNull Addon.Unit unit, Boolean active) {
+    }
+
+    public record PlanRequest(@NotNull Plan plan) {
+        @AssertTrue(message = "Choose the monthly or yearly plan")
+        public boolean isPaidPlan() {
+            return plan == Plan.MONTHLY || plan == Plan.YEARLY;
+        }
+    }
+
+    public record BoostRequest(@Min(1) @Max(4) int weeks) {
+    }
+
+    public record CancelRequest(@jakarta.validation.constraints.Size(max = 300) String reason) {
+    }
+
+    public record Checkout(String paymentReference, int amount, String description) {
     }
 
     /** fromDate and toDate are both included: 31 Dec to 1 Jan blocks two days. */
@@ -92,8 +152,90 @@ public class HostController {
                         .isAfter(today.minusDays(30)))
                 .count();
         List<HostBlock> blocks = availability.findEndingAfter(p.id(), today).stream().map(HostBlock::from).toList();
+        List<BookingView> hostBookings = bookings.forHost(p);
+        int upcoming = (int) hostBookings.stream()
+                .filter(b -> b.status() == com.weekend.app.booking.Booking.Status.CONFIRMED
+                        && !b.startDate().isBefore(today))
+                .count();
+        int pending = hostBookings.stream().filter(b -> "PENDING".equals(b.payoutStatus()))
+                .mapToInt(BookingView::payoutAmount).sum();
+        int paid = hostBookings.stream().filter(b -> "PAID".equals(b.payoutStatus()))
+                .mapToInt(BookingView::payoutAmount).sum();
+        int confirmedOrDone = (int) hostBookings.stream()
+                .filter(b -> b.status() == com.weekend.app.booking.Booking.Status.CONFIRMED).count();
+        var pr = props.pricing();
+        PlanView plan = new PlanView(p.plan(), p.planUntil(), p.isListed(today), p.isFeatured() ? p.boostedUntil() : null,
+                pr.planMonthly(), pr.planYearly(), pr.boostPerWeek(), pr.addonCommissionPercent());
+        List<BillingLine> billing = paymentRecords.forProperty(p.id(), List.of(Purpose.SUBSCRIPTION, Purpose.BOOST))
+                .stream().map(x -> new BillingLine(x.reference(), x.purpose(), x.detail(), x.amount(), x.paidAt()))
+                .toList();
         return new HostView(PublicProperty.from(p), p.status().name(), new LeadSummary(all.size(), booked, recent),
-                all, blocks);
+                all, blocks, plan, addons.forProperty(p.id(), false), hostBookings,
+                new Earnings(confirmedOrDone, upcoming, pending, paid), billing);
+    }
+
+    // ---------- Add-ons ----------
+
+    @PostMapping("/addons")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Addon addAddon(@PathVariable String token, @Valid @RequestBody AddonForm form) {
+        Property p = host(token);
+        if (addons.forProperty(p.id(), false).size() >= 20) {
+            throw ApiException.badRequest("You can offer up to 20 add-ons");
+        }
+        return addons.insert(p.id(), form.name().trim(), blankToEmpty(form.description()), form.price(), form.unit());
+    }
+
+    @PutMapping("/addons/{addonId}")
+    public Addon updateAddon(@PathVariable String token, @PathVariable UUID addonId,
+                             @Valid @RequestBody AddonForm form) {
+        Property p = host(token);
+        if (addons.update(addonId, p.id(), form.name().trim(), blankToEmpty(form.description()), form.price(),
+                form.unit(), form.active() == null || form.active()) == 0) {
+            throw ApiException.notFound("Add-on");
+        }
+        return addons.find(addonId, p.id()).orElseThrow();
+    }
+
+    @DeleteMapping("/addons/{addonId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteAddon(@PathVariable String token, @PathVariable UUID addonId) {
+        if (addons.delete(addonId, host(token).id()) == 0) {
+            throw ApiException.notFound("Add-on");
+        }
+    }
+
+    // ---------- Plan and boost ----------
+
+    @PostMapping("/plan")
+    public Checkout buyPlan(@PathVariable String token, @Valid @RequestBody PlanRequest req) {
+        Property p = host(token);
+        int price = req.plan() == Plan.YEARLY ? props.pricing().planYearly() : props.pricing().planMonthly();
+        Payment pay = payments.create(Purpose.SUBSCRIPTION, price, payments.gstInside(price), null, p.id(), null,
+                req.plan().name());
+        return new Checkout(pay.reference(), pay.amount(),
+                (req.plan() == Plan.YEARLY ? "Yearly" : "Monthly") + " listing plan for " + p.name());
+    }
+
+    @PostMapping("/boost")
+    public Checkout buyBoost(@PathVariable String token, @Valid @RequestBody BoostRequest req) {
+        Property p = host(token);
+        if (!p.isListed(LocalDate.now(LeadService.INDIA))) {
+            throw ApiException.badRequest("Your farmhouse must be live with an active plan before you boost it");
+        }
+        int price = props.pricing().boostPerWeek() * req.weeks();
+        Payment pay = payments.create(Purpose.BOOST, price, payments.gstInside(price), null, p.id(), null,
+                String.valueOf(req.weeks()));
+        return new Checkout(pay.reference(), pay.amount(),
+                "Boost " + p.name() + " for " + req.weeks() + (req.weeks() == 1 ? " week" : " weeks"));
+    }
+
+    // ---------- Protected bookings ----------
+
+    @PostMapping("/bookings/{reference}/cancel")
+    public BookingView cancelBooking(@PathVariable String token, @PathVariable String reference,
+                                     @Valid @RequestBody(required = false) CancelRequest req) {
+        return bookings.cancelByHost(reference, host(token), req == null ? null : req.reason());
     }
 
     @PostMapping("/blocks")
@@ -145,6 +287,10 @@ public class HostController {
 
     private Property host(String token) {
         return properties.findByHostToken(token).orElseThrow(() -> ApiException.notFound("Host page"));
+    }
+
+    private static String blankToEmpty(String s) {
+        return s == null ? "" : s.trim();
     }
 
     private static String blankToNull(String s) {
