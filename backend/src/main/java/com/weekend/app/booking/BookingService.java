@@ -57,11 +57,12 @@ public class BookingService implements PaymentHandler {
     private final PaymentRepository paymentRecords;
     private final PaymentService payments;
     private final AppProperties props;
+    private final BookingMessages messages;
 
     public BookingService(BookingRepository bookings, AddonRepository addons, PropertyRepository properties,
                           AvailabilityRepository availability, PaymentRepository paymentRecords,
                           @org.springframework.context.annotation.Lazy PaymentService payments, AppProperties props,
-                          PriceService prices) {
+                          PriceService prices, BookingMessages messages) {
         this.prices = prices;
         this.bookings = bookings;
         this.addons = addons;
@@ -70,6 +71,7 @@ public class BookingService implements PaymentHandler {
         this.paymentRecords = paymentRecords;
         this.payments = payments;
         this.props = props;
+        this.messages = messages;
     }
 
     // ---------- Requests and responses ----------
@@ -179,6 +181,15 @@ public class BookingService implements PaymentHandler {
         availability.insertForBooking(b.propertyId(), b.startDate(), b.endDate(), b.id(),
                 "Protected booking " + b.reference());
         bookings.confirm(b.id(), b.rent() + b.addonsTotal() - b.addonCommission());
+        messages.confirmed(bookings.findById(b.id()).orElseThrow(), properties.findById(b.propertyId()).orElseThrow());
+    }
+
+    @Override
+    public void onFailed(Payment payment) {
+        bookings.findById(payment.bookingId())
+                .filter(b -> b.status() == Status.PENDING_PAYMENT)
+                .ifPresent(b -> messages.paymentFailed(b, properties.findById(b.propertyId()).orElseThrow(),
+                        payment.reference()));
     }
 
     // ---------- Cancellations ----------
@@ -242,7 +253,9 @@ public class BookingService implements PaymentHandler {
         if (bookings.markPayoutPaid(b.id()) == 0) {
             throw ApiException.badRequest("No payout is due for this booking");
         }
-        return view(bookings.findById(b.id()).orElseThrow(), Audience.TEAM);
+        Booking paid = bookings.findById(b.id()).orElseThrow();
+        messages.payoutSent(paid, properties.findById(b.propertyId()).orElseThrow());
+        return view(paid, Audience.TEAM);
     }
 
     private void requireCancellable(Booking b, LocalDate today) {
@@ -259,6 +272,7 @@ public class BookingService implements PaymentHandler {
         bookings.cancel(b.id(), by, reason, refund, hostKeeps, 0);
         availability.deleteForBooking(b.id());
         paymentRecords.findPaidForBooking(b.id()).ifPresent(p -> payments.refund(p, refund));
+        messages.cancelled(b, properties.findById(b.propertyId()).orElseThrow(), reason, refund);
     }
 
     // ---------- Reading ----------

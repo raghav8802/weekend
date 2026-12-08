@@ -75,7 +75,7 @@ export function BookingPage() {
           <span className="success-icon"><Icon name="check" size={28} /></span>
           <div>
             <h1>You’re booked!</h1>
-            <p className="muted">Booking {b.reference} is confirmed. {b.hostFirstName} has been told and the dates are blocked for you.</p>
+            <p className="muted">Booking {b.reference} is confirmed. The dates are blocked for you and we are messaging {b.hostFirstName} the details. You will get a WhatsApp/SMS confirmation and a reminder the day before.</p>
           </div>
         </div>
       )}

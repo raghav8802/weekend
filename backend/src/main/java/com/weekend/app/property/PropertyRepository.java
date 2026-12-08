@@ -39,6 +39,12 @@ public class PropertyRepository {
         return jdbc.sql("SELECT * FROM properties WHERE host_token = :t").param("t", token).query(MAPPER).optional();
     }
 
+    /** Live farmhouses whose plan's last day is this day. */
+    public List<Property> planEndingOn(LocalDate day) {
+        return jdbc.sql("SELECT * FROM properties WHERE status = 'LIVE' AND plan_until = :d")
+                .param("d", day).query(MAPPER).list();
+    }
+
     public List<Property> findAll() {
         return jdbc.sql("SELECT * FROM properties ORDER BY created_at DESC").query(MAPPER).list();
     }

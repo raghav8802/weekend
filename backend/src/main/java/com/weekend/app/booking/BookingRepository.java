@@ -91,6 +91,12 @@ public class BookingRepository {
                 .param("p", propertyId).query(MAPPER).list();
     }
 
+    /** Confirmed stays that start on this day (for reminders). */
+    public List<Booking> confirmedStartingOn(java.time.LocalDate day) {
+        return jdbc.sql("SELECT * FROM bookings WHERE status = 'CONFIRMED' AND start_date = :d")
+                .param("d", day).query(MAPPER).list();
+    }
+
     public List<Booking> recent(int limit) {
         return jdbc.sql("SELECT * FROM bookings WHERE status <> 'PENDING_PAYMENT' ORDER BY created_at DESC LIMIT :n")
                 .param("n", limit).query(MAPPER).list();

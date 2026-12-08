@@ -40,14 +40,18 @@ public class LeadService {
     private final AppProperties props;
     private final Clock clock;
 
+    private final com.weekend.app.notify.Notifier notifier;
+
     public LeadService(PropertyRepository properties, LeadRepository leads, GuestRepository guests,
-                       AvailabilityRepository availability, LeadRateLimiter rateLimiter, AppProperties props) {
+                       AvailabilityRepository availability, LeadRateLimiter rateLimiter, AppProperties props,
+                       com.weekend.app.notify.Notifier notifier) {
         this.properties = properties;
         this.leads = leads;
         this.guests = guests;
         this.availability = availability;
         this.rateLimiter = rateLimiter;
         this.props = props;
+        this.notifier = notifier;
         this.clock = Clock.system(INDIA);
     }
 
@@ -104,6 +108,14 @@ public class LeadService {
         leads.insert(lead, guest.id(), charge);
         if (guest.name() == null || guest.name().isBlank()) {
             guests.updateName(guest.id(), lead.guestName());
+        }
+
+        if (!"REPEAT".equals(charge)) {
+            String first = lead.guestName().split("\\s+")[0];
+            notifier.send(com.weekend.app.notify.Message.NEW_ENQUIRY_HOST, p.hostPhone(), "enquiry:" + lead.reference(),
+                    p.demo(), p.hostFirstName(), first,
+                    lead.eventDate() == null ? "dates not fixed" : lead.eventDate().toString(),
+                    String.valueOf(lead.guests()), lead.reference());
         }
 
         String message = ContactLinks.message(props.brandName(), p.hostFirstName(), p.name(), lead);

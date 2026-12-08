@@ -35,7 +35,9 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
         "app.demo.seed=false",
         "app.demo.otp-on-screen=true",
         "app.demo.payments=true",
-        "app.pricing.free-contacts-per-month=3"
+        "app.pricing.free-contacts-per-month=3",
+        "app.jobs.enabled=false",
+        "integrations.site.team-alert-phones=9811100000"
 })
 @AutoConfigureMockMvc
 class ApiIntegrationTest {
@@ -47,6 +49,10 @@ class ApiIntegrationTest {
     @Autowired
     JdbcClient jdbc;
     @Autowired
+    com.weekend.app.jobs.DailyJobs dailyJobs;
+    @Autowired
+    com.weekend.app.notify.OutboxWorker outbox;
+    @Autowired
     LeadRateLimiter rateLimiter;
 
     private final LocalDate today = LocalDate.now(ZoneId.of("Asia/Kolkata"));
@@ -55,7 +61,8 @@ class ApiIntegrationTest {
     void clean() {
         jdbc.sql("""
                 TRUNCATE availability_blocks, leads, properties, guests, sessions, otp_codes, payments, bookings,
-                    booking_addons, addons, host_applications, special_prices CASCADE
+                    booking_addons, addons, host_applications, special_prices,
+                    notifications CASCADE
                 """).update();
         rateLimiter.reset();
     }
@@ -392,6 +399,36 @@ class ApiIntegrationTest {
                 .andExpect(jsonPath("$.thisMonth.streams[4].key").value("PROTECTION_FEE"))
                 .andExpect(jsonPath("$.thisMonth.streams[4].gross").value(2360))
                 .andExpect(jsonPath("$.thisMonth.streams[5].gross").value(0));
+
+        // Every step queued a message for the right person; the team number got alerts too.
+        assertThat(queued("PAYMENT_FAILED_GUEST")).containsExactly("919876533333");
+        assertThat(queued("BOOKING_CONFIRMED_GUEST")).containsExactly("919876533333");
+        assertThat(queued("BOOKING_CONFIRMED_HOST")).containsExactly("919812345678");
+        assertThat(queued("BOOKING_CANCELLED_GUEST")).containsExactly("919876533333");
+        assertThat(queued("BOOKING_CANCELLED_HOST")).containsExactly("919812345678");
+        assertThat(queued("BOOKING_TEAM_ALERT")).containsExactly("919811100000", "919811100000");
+        assertThat(jdbc.sql("SELECT vars FROM notifications WHERE message = 'BOOKING_CONFIRMED_GUEST'")
+                .query(String.class).single()).contains(ref).contains("Rs 52,360");
+
+        // The day before a stay, guest and host get a reminder, once even if the job runs twice.
+        String token2 = login("9876577777");
+        JsonNode next = startBooking(token2, slug, Map.of("slotType", "DAY_USE",
+                "startDate", today.plusDays(1).toString(), "guests", 10));
+        demoPay(next.get("paymentReference").asText(), true);
+        dailyJobs.sendReminders(today);
+        dailyJobs.sendReminders(today);
+        assertThat(queued("STAY_REMINDER_GUEST")).containsExactly("919876577777");
+        assertThat(queued("STAY_REMINDER_HOST")).containsExactly("919812345678");
+
+        // Without MSG91 keys nothing is sent: queued messages are marked skipped, never retried forever.
+        outbox.sendDue();
+        assertThat(jdbc.sql("SELECT DISTINCT status FROM notifications").query(String.class).list())
+                .containsExactly("SKIPPED");
+    }
+
+    private java.util.List<String> queued(String message) {
+        return jdbc.sql("SELECT phone FROM notifications WHERE message = :m ORDER BY created_at")
+                .param("m", message).query(String.class).list();
     }
 
     @Test
