@@ -2,11 +2,11 @@ package com.weekend.app.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+/**
+ * ownerPhones: comma-separated mobiles that are always team owners (the way in before anyone else is added).
+ */
 @ConfigurationProperties("app")
-public record AppProperties(String brandName, Admin admin, Leads leads, Pricing pricing, Demo demo) {
-
-    public record Admin(String username, String password) {
-    }
+public record AppProperties(String brandName, String ownerPhones, Leads leads, Pricing pricing, Demo demo) {
 
     public record Leads(int maxPerHourPerIp) {
     }
@@ -28,7 +28,7 @@ public record AppProperties(String brandName, Admin admin, Leads leads, Pricing 
     }
 
     /**
-     * Demo switches. seed: add sample farmhouses on start. otpOnScreen: show the login code on screen
+     * Test switches for local and staging. otpOnScreen: show the login code on screen
      * instead of sending an SMS. payments: use the test checkout instead of a real payment gateway.
      */
     public record Demo(boolean otpOnScreen, boolean payments) {

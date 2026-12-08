@@ -8,6 +8,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -19,8 +20,11 @@ public class UploadController {
 
     private final PhotoUploads uploads;
     private final PropertyRepository properties;
+    private final com.weekend.app.host.HostAccess hostAccess;
 
-    public UploadController(PhotoUploads uploads, PropertyRepository properties) {
+    public UploadController(PhotoUploads uploads, PropertyRepository properties,
+                            com.weekend.app.host.HostAccess hostAccess) {
+        this.hostAccess = hostAccess;
         this.uploads = uploads;
         this.properties = properties;
     }
@@ -35,15 +39,15 @@ public class UploadController {
         return uploads.sign(id == null || !id.matches("[0-9a-f-]{36}") ? "new" : id);
     }
 
-    @PostMapping("/api/host/{token}/uploads/sign")
-    public Signature signForHost(@PathVariable String token) {
-        return uploads.sign(host(token).id().toString());
+    @PostMapping("/api/host/{propertyId}/uploads/sign")
+    public Signature signForHost(@PathVariable UUID propertyId) {
+        return uploads.sign(host(propertyId).id().toString());
     }
 
     /** The host reorders, removes or adds photos. The first one is the cover. */
-    @PutMapping("/api/host/{token}/photos")
-    public List<String> savePhotos(@PathVariable String token, @Valid @RequestBody Photos body) {
-        Property p = host(token);
+    @PutMapping("/api/host/{propertyId}/photos")
+    public List<String> savePhotos(@PathVariable UUID propertyId, @Valid @RequestBody Photos body) {
+        Property p = host(propertyId);
         List<String> urls = body.photoUrls().stream().map(String::trim).distinct().toList();
         // Photos already on the listing (added by our team) may stay; new ones must be uploaded.
         List<String> added = urls.stream().filter(u -> !p.photoUrls().contains(u)).toList();
@@ -55,7 +59,7 @@ public class UploadController {
         return urls;
     }
 
-    private Property host(String token) {
-        return properties.findByHostToken(token).orElseThrow(() -> ApiException.notFound("Host page"));
+    private Property host(UUID propertyId) {
+        return hostAccess.property(propertyId);
     }
 }

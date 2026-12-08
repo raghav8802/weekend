@@ -31,7 +31,8 @@ public record Property(
         Integer securityDeposit,
         String hostName,
         String hostPhone,
-        String hostToken,
+        /** No longer used: hosts log in with their mobile number. Always null. */
+        @com.fasterxml.jackson.annotation.JsonIgnore String hostToken,
         PropertyStatus status,
         OffsetDateTime verifiedAt,
         OffsetDateTime createdAt,

@@ -7,9 +7,9 @@ import {
   getPayment,
   getConfig,
   getMe,
+  logoutAllSessions,
   logoutSession,
   sendLoginCode,
-  setSessionToken,
   verifyLoginCode,
   ApiError,
   type Checkout,
@@ -21,23 +21,12 @@ import { Turnstile } from './components/Turnstile'
 import { Icon } from './components/Icon'
 import { inr } from './format'
 
-const TOKEN_KEY = 'weekend-session'
-
-function readToken(): string | null {
-  try {
-    return localStorage.getItem(TOKEN_KEY)
-  } catch {
-    return null
-  }
-}
-
-function writeToken(token: string | null) {
-  try {
-    if (token) localStorage.setItem(TOKEN_KEY, token)
-    else localStorage.removeItem(TOKEN_KEY)
-  } catch {
-    // Private mode: the login lasts until the tab closes.
-  }
+// The login lives in an httpOnly cookie the server sets; page scripts never see it.
+// Older versions kept a token in localStorage: remove it.
+try {
+  localStorage.removeItem('weekend-session')
+} catch {
+  // Storage blocked: nothing to clean up.
 }
 
 interface Site {
@@ -49,6 +38,8 @@ interface Site {
   /** Opens the login dialog if needed. Resolves true once logged in. */
   ensureLogin: (reason?: string) => Promise<boolean>
   logout: () => Promise<void>
+  /** Logs this number out on every phone and computer. */
+  logoutEverywhere: () => Promise<void>
   /** Opens the checkout for a payment. Resolves true if it was paid. */
   pay: (checkout: Checkout) => Promise<boolean>
 }
@@ -61,13 +52,10 @@ export function useSite(): Site {
   return site
 }
 
-// Set the token before the first render so the first API calls already carry it.
-setSessionToken(readToken())
-
 export function SiteProvider({ children }: { children: React.ReactNode }) {
   const [config, setConfig] = useState<SiteConfig | null>(null)
   const [me, setMe] = useState<Me | null>(null)
-  const [ready, setReady] = useState(() => readToken() === null)
+  const [ready, setReady] = useState(false)
   const [login, setLogin] = useState<{ reason?: string } | null>(null)
   const [checkout, setCheckout] = useState<Checkout | null>(null)
   const loginDone = useRef<((ok: boolean) => void) | null>(null)
@@ -81,18 +69,14 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
     try {
       setMe(await getMe())
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) {
-        setSessionToken(null)
-        writeToken(null)
-        setMe(null)
-      }
+      if (e instanceof ApiError && e.status === 401) setMe(null)
     } finally {
       setReady(true)
     }
   }, [])
 
   useEffect(() => {
-    if (readToken()) refreshMe()
+    refreshMe()
   }, [refreshMe])
 
   const ensureLogin = useCallback(
@@ -112,8 +96,11 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Already gone on the server.
     }
-    setSessionToken(null)
-    writeToken(null)
+    setMe(null)
+  }, [])
+
+  const logoutEverywhere = useCallback(async () => {
+    await logoutAllSessions()
     setMe(null)
   }, [])
 
@@ -125,8 +112,8 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const site = useMemo(
-    () => ({ config, me, ready, refreshMe, ensureLogin, logout, pay }),
-    [config, me, ready, refreshMe, ensureLogin, logout, pay],
+    () => ({ config, me, ready, refreshMe, ensureLogin, logout, logoutEverywhere, pay }),
+    [config, me, ready, refreshMe, ensureLogin, logout, logoutEverywhere, pay],
   )
 
   return (
@@ -135,9 +122,7 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
       {login && (
         <LoginDialog
           reason={login.reason}
-          onDone={(m, token) => {
-            setSessionToken(token)
-            writeToken(token)
+          onDone={(m) => {
             setMe(m)
             setLogin(null)
             loginDone.current?.(true)
@@ -170,7 +155,7 @@ function LoginDialog({
   onClose,
 }: {
   reason?: string
-  onDone: (me: Me, token: string) => void
+  onDone: (me: Me) => void
   onClose: () => void
 }) {
   const [step, setStep] = useState<'phone' | 'code'>('phone')
@@ -222,7 +207,7 @@ function LoginDialog({
     setBusy(true)
     try {
       const res = await verifyLoginCode(phone, code)
-      onDone(res.me, res.token)
+      onDone(res.me)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not log in')
     } finally {

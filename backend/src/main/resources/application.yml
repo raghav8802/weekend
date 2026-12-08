@@ -12,6 +12,8 @@ spring:
 
 server:
   port: ${PORT:8080}
+  # Behind Render's proxy: take the visitor's IP from X-Forwarded-For (only from trusted internal proxies).
+  forward-headers-strategy: native
 
 management:
   endpoints:
@@ -22,10 +24,8 @@ management:
 app:
   # Shown to guests in the WhatsApp message. Change once the brand name is final.
   brand-name: ${BRAND_NAME:Weekend}
-  # Admin login for the pilot. Always set ADMIN_PASSWORD in any shared or deployed environment.
-  admin:
-    username: ${ADMIN_USER:admin}
-    password: ${ADMIN_PASSWORD:change-me}
+  # Mobiles that are always team owners (comma-separated). Owners add everyone else on the Team tab.
+  owner-phones: ${OWNER_PHONES:}
   leads:
     # Contact requests allowed per IP address per hour (stops scrapers collecting host numbers).
     max-per-hour-per-ip: ${LEADS_PER_HOUR:20}
@@ -43,7 +43,6 @@ app:
     plan-yearly: 19999
     boost-per-week: 499
     founding-slots: 50
-  # Demo mode. Turn all three off before real guests use the site (see README).
   demo:
     # Test helpers for local and staging only. Production must leave both off (the app refuses to start
     # with them on when APP_ENV=production).

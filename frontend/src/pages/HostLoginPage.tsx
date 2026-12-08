@@ -6,7 +6,7 @@ import { useSite } from '../site'
 
 /** Hosts log in with the mobile number on their listing, then open their farmhouse's dashboard. */
 export function HostLoginPage() {
-  const { me, ready, ensureLogin, config } = useSite()
+  const { me, ready, ensureLogin } = useSite()
   const [farms, setFarms] = useState<Hosting[] | null>(null)
 
   useEffect(() => {
@@ -29,27 +29,21 @@ export function HostLoginPage() {
       {me && farms && farms.length > 0 && (
         <ul className="host-farms">
           {farms.map((f) => (
-            <li key={f.hostToken}>
+            <li key={f.id}>
               <div>
                 <strong>{f.name}</strong>
                 <span className="muted small">{f.area} · {f.status === 'LIVE' ? 'live' : f.status.toLowerCase()}</span>
               </div>
-              <Link to={`/host/${f.hostToken}`} className="btn btn-dark">Open dashboard</Link>
+              <Link to={`/host/${f.id}`} className="btn btn-dark">Open dashboard</Link>
             </li>
           ))}
         </ul>
       )}
       {me && farms && farms.length === 0 && (
         <div className="alert alert-info">
-          No farmhouse is listed with +{me.phone}. Use the private link the team sent you on WhatsApp, or{' '}
-          <Link to="/list-your-farmhouse">ask to list your farmhouse</Link>.
+          No farmhouse is listed with +{me.phone}. If your listing uses another number, log out and log in with
+          that one, ask our team to update it, or <Link to="/list-your-farmhouse">ask to list your farmhouse</Link>.
         </div>
-      )}
-      {config?.demo.otpOnScreen && (
-        <p className="muted small">
-          Demo: log in as a sample host with <span className="mono">90000 00101</span> (Green Valley Farms) up to{' '}
-          <span className="mono">90000 00112</span>. In demo mode only sample farmhouses open this way; real hosts use their private link.
-        </p>
       )}
     </div>
   )

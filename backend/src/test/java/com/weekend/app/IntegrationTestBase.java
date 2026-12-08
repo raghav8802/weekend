@@ -1,7 +1,7 @@
 package com.weekend.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -28,8 +28,11 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 /** Shared setup and helpers for the integration tests. Each subclass sets its own properties. */
 abstract class IntegrationTestBase {
 
-    @Autowired
     MockMvc mvc;
+    @Autowired
+    org.springframework.web.context.WebApplicationContext context;
+    @Autowired
+    com.weekend.app.auth.GuestRepository guestRepository;
     @Autowired
     ObjectMapper json;
     @Autowired
@@ -48,9 +51,52 @@ abstract class IntegrationTestBase {
         jdbc.sql("""
                 TRUNCATE availability_blocks, leads, properties, guests, sessions, otp_codes, payments, bookings,
                     booking_addons, addons, host_applications, special_prices,
-                    notifications, refunds, reviews, invoices, invoice_counters CASCADE
+                    notifications, refunds, reviews, invoices, invoice_counters, staff, audit_log CASCADE
                 """).update();
         rateLimiter.reset();
+        hostSession = null;
+        ownerSession = null;
+        // Host pages need the host's login. Requests to /api/host/** that don't name a login are sent as the
+        // host of the test farmhouses (form() uses this number); tests about other people set their own header.
+        mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(context)
+                .addFilter((req, res, chain) -> {
+                    var http = (jakarta.servlet.http.HttpServletRequest) req;
+                    if (http.getRequestURI().startsWith("/api/host/") && http.getHeader("Authorization") == null) {
+                        ((org.springframework.mock.web.MockHttpServletRequest) req)
+                                .addHeader("Authorization", "Bearer " + hostSession());
+                    }
+                    chain.doFilter(req, res);
+                })
+                .apply(springSecurity())
+                .build();
+    }
+
+    protected static final String HOST_PHONE = "919812345678";
+    protected static final String OWNER_PHONE = "919800000001";
+    private String hostSession;
+    private String ownerSession;
+
+    /** A logged-in session for this number, made directly (team numbers never get codes on screen). */
+    protected String sessionFor(String phone) {
+        var guest = guestRepository.findOrCreate(phone);
+        String token = com.weekend.app.common.Tokens.sessionToken();
+        jdbc.sql("INSERT INTO sessions (token_hash, guest_id, expires_at) VALUES (:h, :g, now() + interval '1 day')")
+                .param("h", com.weekend.app.common.Tokens.sha256(token)).param("g", guest.id()).update();
+        return token;
+    }
+
+    protected String hostSession() {
+        if (hostSession == null) {
+            hostSession = sessionFor(HOST_PHONE);
+        }
+        return hostSession;
+    }
+
+    protected String ownerSession() {
+        if (ownerSession == null) {
+            ownerSession = sessionFor(OWNER_PHONE);
+        }
+        return ownerSession;
     }
 
     protected String defaultGuest;
@@ -102,13 +148,17 @@ abstract class IntegrationTestBase {
         String code = json.readTree(mvc.perform(post("/api/auth/code").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"phone\":\"" + phone + "\"}"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("demoCode").asText();
-        return json.readTree(mvc.perform(post("/api/auth/verify").contentType(MediaType.APPLICATION_JSON)
+        return mvc.perform(post("/api/auth/verify").contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("phone", phone, "code", code))))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("token").asText();
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie()
+                        .httpOnly(com.weekend.app.auth.SessionCookie.NAME, true))
+                .andReturn().getResponse().getCookie(com.weekend.app.auth.SessionCookie.NAME).getValue();
     }
 
+    /** Sent as a team owner (OWNER_PHONES in the test settings). */
     protected MockHttpServletRequestBuilder admin(MockHttpServletRequestBuilder b) {
-        return b.with(httpBasic("admin", "secret"));
+        return b.header("Authorization", "Bearer " + ownerSession());
     }
 
     protected Map<String, Object> form(String name, String area, int maxGuests) {
@@ -150,7 +200,7 @@ abstract class IntegrationTestBase {
 
     protected org.springframework.test.web.servlet.ResultActions block(JsonNode p, LocalDate from, LocalDate to)
             throws Exception {
-        return mvc.perform(post("/api/host/" + p.get("hostToken").asText() + "/blocks")
+        return mvc.perform(post("/api/host/" + p.get("id").asText() + "/blocks")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(Map.of("fromDate", from.toString(), "toDate", to.toString()))));
     }

@@ -4,7 +4,10 @@ import {
   adminApplicationStatus,
   adminApplications,
   adminBookings,
-  adminCheck,
+  adminMe,
+  adminStaff,
+  adminSaveStaff,
+  adminAudit,
   adminCreate,
   adminDeleteSpecialPrice,
   adminSaveSpecialPrice,
@@ -21,7 +24,6 @@ import {
   adminRefund,
   adminRevenue,
   adminRefundDone,
-  adminRotateLink,
   adminSetPlan,
   adminSetStatus,
   adminUpdate,
@@ -35,6 +37,10 @@ import {
   type Revenue,
   type ReviewView,
   type RefundIssue,
+  type StaffMe,
+  type StaffMember,
+  type StaffRole,
+  type AuditEntry,
 } from '../api'
 import { Icon } from '../components/Icon'
 import { SpecialPrices } from '../components/SpecialPrices'
@@ -44,77 +50,53 @@ import { PhotoManager } from '../components/PhotoManager'
 import { useSite } from '../site'
 import { inr, prettyDate, prettyDateTime, slotLabel, todayInIndia } from '../format'
 
-const AUTH_KEY = 'weekend-admin-auth'
-
-function readAuth(): string | null {
-  try {
-    return sessionStorage.getItem(AUTH_KEY)
-  } catch {
-    return null
-  }
-}
-
-/** Team-only page: add and verify farmhouses, send hosts their link, watch leads come in. */
+/** Team-only pages. Team members log in with their mobile number, like everyone else; the owner adds them. */
 export function AdminPage() {
-  const [auth, setAuth] = useState<string | null>(readAuth)
-
-  function logout() {
-    try {
-      sessionStorage.removeItem(AUTH_KEY)
-    } catch {
-      // ignore
-    }
-    setAuth(null)
-  }
-
-  if (!auth) return <Login onLogin={setAuth} />
-  return <Dashboard auth={auth} onLogout={logout} />
-}
-
-function Login({ onLogin }: { onLogin: (auth: string) => void }) {
+  const { me, ready, ensureLogin, logout } = useSite()
+  const [staff, setStaff] = useState<StaffMe | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  async function submit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const form = new FormData(e.currentTarget)
-    const auth = btoa(`${form.get('username')}:${form.get('password')}`)
-    try {
-      await adminCheck(auth)
-      try {
-        sessionStorage.setItem(AUTH_KEY, auth)
-      } catch {
-        // Private mode: stay logged in for this page only.
-      }
-      onLogin(auth)
-    } catch (err) {
-      setError(err instanceof ApiError && err.status === 401 ? 'Wrong username or password' : 'Could not log in')
-    }
-  }
+  useEffect(() => {
+    setStaff(null)
+    setError(null)
+    if (!me) return
+    adminMe()
+      .then(setStaff)
+      .catch((e: unknown) =>
+        setError(
+          e instanceof ApiError && e.status === 401
+            ? `+${me.phone} is not on the team. Ask an owner to add this number, or log in with your team number.`
+            : e instanceof Error ? e.message : 'Could not open the team pages',
+        ),
+      )
+  }, [me])
 
-  return (
-    <form className="panel login" onSubmit={submit}>
-      <h1>Team login</h1>
-      <label>
-        Username
-        <input name="username" required autoComplete="username" />
-      </label>
-      <label>
-        Password
-        <input name="password" type="password" required autoComplete="current-password" />
-      </label>
-      {error && <p className="alert alert-error">{error}</p>}
-      <button className="btn btn-brand" type="submit">
-        Log in
-      </button>
-    </form>
-  )
+  if (!ready) return <div className="container staff"><p className="muted">Loading…</p></div>
+  if (!me || error) {
+    return (
+      <div className="panel login">
+        <h1>Team login</h1>
+        <p className="muted">Log in with your team mobile number. The code always comes by SMS.</p>
+        {error && <p className="alert alert-error">{error}</p>}
+        {me ? (
+          <button className="btn btn-outline" type="button" onClick={logout}>Log out and use another number</button>
+        ) : (
+          <button className="btn btn-brand" type="button" onClick={() => ensureLogin('Use your team mobile number.')}>
+            Log in with mobile number
+          </button>
+        )}
+      </div>
+    )
+  }
+  if (!staff) return <div className="container staff"><p className="muted">Loading…</p></div>
+  return <Dashboard staff={staff} onLogout={logout} />
 }
 
-type AdminTab = 'revenue' | 'farmhouses' | 'bookings' | 'leads' | 'guests' | 'reviews' | 'applications'
+type AdminTab = 'revenue' | 'farmhouses' | 'bookings' | 'leads' | 'guests' | 'reviews' | 'applications' | 'team' | 'audit'
 
 const planLabel: Record<Plan, string> = { NONE: 'No plan', FOUNDING: 'Founding', MONTHLY: 'Monthly', YEARLY: 'Yearly' }
 
-function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
+function Dashboard({ staff, onLogout }: { staff: StaffMe; onLogout: () => void }) {
   const [tab, setTab] = useState<AdminTab>('revenue')
   const [properties, setProperties] = useState<AdminProperty[]>([])
   const [leads, setLeads] = useState<Lead[]>([])
@@ -135,7 +117,7 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
   )
 
   const load = useCallback(() => {
-    Promise.all([adminList(auth), adminLeads(auth), adminBookings(auth), adminGuests(auth), adminApplications(auth), adminRevenue(auth)])
+    Promise.all([adminList(), adminLeads(), adminBookings(), adminGuests(), adminApplications(), adminRevenue()])
       .then(([p, l, b, g, a, r]) => {
         setProperties(p)
         setLeads(l)
@@ -146,7 +128,7 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
         setLoaded(true)
       })
       .catch(handle)
-  }, [auth, handle])
+  }, [handle])
 
   useEffect(load, [load])
 
@@ -163,10 +145,10 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
   }
 
   async function copyHostLink(p: AdminProperty) {
-    const url = `${window.location.origin}/host/${p.hostToken}`
+    const url = `${window.location.origin}/host`
     try {
       await navigator.clipboard.writeText(url)
-      setMessage(`Host link for ${p.name} copied. Send it to ${p.hostName} on WhatsApp.`)
+      setMessage(`Host login link copied. ${p.hostName} logs in there with +${p.hostPhone}.`)
     } catch {
       window.prompt('Copy the host link', url)
     }
@@ -175,7 +157,6 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
   if (editing) {
     return (
       <PropertyEditor
-        auth={auth}
         existing={editing === 'new' ? null : editing}
         onDone={(saved) => {
           setEditing(null)
@@ -197,6 +178,7 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
     ['guests', `Guests${count(guests.length)}`],
     ['reviews', 'Reviews'],
     ['applications', `Host sign-ups${loaded && newApps ? ` (${newApps} new)` : ''}`],
+    ...(staff.role === 'OWNER' ? ([['team', 'Team'], ['audit', 'Activity log']] as [AdminTab, string][]) : []),
   ]
 
   return (
@@ -204,7 +186,8 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
       <div className="row space-between">
         <h1 className="admin-title">Team dashboard</h1>
         <div className="row">
-          {tab === 'farmhouses' && (
+          <span className="muted small">{staff.name} · {staff.role.toLowerCase()}</span>
+          {tab === 'farmhouses' && staff.role !== 'SUPPORT' && (
             <button type="button" className="btn btn-brand" onClick={() => setEditing('new')}>
               <Icon name="plus" size={16} /> Add farmhouse
             </button>
@@ -224,7 +207,7 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
 
       {message && <p className="alert alert-ok">{message}</p>}
 
-      {tab === 'revenue' && (revenue ? <RevenueView r={revenue} auth={auth} onChange={load} /> : <p className="muted">Loading…</p>)}
+      {tab === 'revenue' && (revenue ? <RevenueView r={revenue} onChange={load} /> : <p className="muted">Loading…</p>)}
 
       {tab === 'farmhouses' && (
         <div className="table-wrap">
@@ -254,16 +237,16 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
                     <div className="row wrap-row">
                       <button type="button" className="btn btn-sm btn-outline" onClick={() => setEditing(p)}>Edit</button>
                       {p.status === 'LIVE' ? (
-                        <button type="button" className="btn btn-sm btn-outline" onClick={() => act(() => adminSetStatus(auth, p.id, 'PAUSED'), `${p.name} paused.`)}>Pause</button>
+                        <button type="button" className="btn btn-sm btn-outline" onClick={() => act(() => adminSetStatus(p.id, 'PAUSED'), `${p.name} paused.`)}>Pause</button>
                       ) : (
-                        <button type="button" className="btn btn-sm btn-dark" onClick={() => act(() => adminSetStatus(auth, p.id, 'LIVE'), `${p.name} is live.`)}>Verified · go live</button>
+                        <button type="button" className="btn btn-sm btn-dark" onClick={() => act(() => adminSetStatus(p.id, 'LIVE'), `${p.name} is live.`)}>Verified · go live</button>
                       )}
                       <button type="button" className="btn btn-sm btn-outline" onClick={() => copyHostLink(p)}>Copy host link</button>
                       <select
                         className="select-sm"
                         aria-label="Set plan"
                         value=""
-                        onChange={(e) => e.target.value && act(() => adminSetPlan(auth, p.id, e.target.value as Plan), `Plan for ${p.name} updated.`)}
+                        onChange={(e) => e.target.value && act(() => adminSetPlan(p.id, e.target.value as Plan), `Plan for ${p.name} updated.`)}
                       >
                         <option value="">Set plan…</option>
                         <option value="FOUNDING">Founding, 1 year free</option>
@@ -271,13 +254,9 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
                         <option value="YEARLY">Yearly (paid offline)</option>
                         <option value="NONE">Remove plan</option>
                       </select>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-ghost"
-                        onClick={() => window.confirm(`Make a new host link for ${p.name}? The old link stops working.`) && act(() => adminRotateLink(auth, p.id), 'New host link created.')}
-                      >
-                        New link
-                      </button>
+                      {staff.role !== 'SUPPORT' && (
+                        <a className="btn btn-sm btn-ghost" href={`/host/${p.id}`} target="_blank" rel="noreferrer">Open host page</a>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -318,7 +297,7 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
                   <td>
                     <div className="row wrap-row">
                       {b.payoutStatus === 'PENDING' && (
-                        <button type="button" className="btn btn-sm btn-dark" onClick={() => act(() => adminPayoutPaid(auth, b.reference), `Payout for ${b.reference} marked paid.`)}>
+                        <button type="button" className="btn btn-sm btn-dark" onClick={() => act(() => adminPayoutPaid(b.reference), `Payout for ${b.reference} marked paid.`)}>
                           Mark paid out
                         </button>
                       )}
@@ -332,7 +311,7 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
                               String(b.depositStatus === 'CLAIMED' ? b.depositKept : 0),
                             )
                             if (keep !== null && keep.trim() !== '' && !Number.isNaN(Number(keep))) {
-                              act(() => adminSettleDeposit(auth, b.reference, Number(keep)), `Deposit for ${b.reference} settled.`)
+                              act(() => adminSettleDeposit(b.reference, Number(keep)), `Deposit for ${b.reference} settled.`)
                             }
                           }}
                         >
@@ -345,7 +324,7 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
                           className="btn btn-sm btn-outline"
                           onClick={() => {
                             const reason = window.prompt('Guarantee claim: why is this booking refunded in full?')
-                            if (reason !== null) act(() => adminRefund(auth, b.reference, reason), `${b.reference} refunded in full.`)
+                            if (reason !== null) act(() => adminRefund(b.reference, reason), `${b.reference} refunded in full.`)
                           }}
                         >
                           Refund in full
@@ -355,7 +334,7 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
                         <button
                           type="button"
                           className="btn btn-sm btn-ghost"
-                          onClick={() => download(`/api/admin/bookings/${encodeURIComponent(b.reference)}/receipt.pdf`, `receipt-${b.reference}.pdf`, auth).catch(handle)}
+                          onClick={() => download(`/api/admin/bookings/${encodeURIComponent(b.reference)}/receipt.pdf`, `receipt-${b.reference}.pdf`).catch(handle)}
                         >
                           Receipt
                         </button>
@@ -410,7 +389,9 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
         </div>
       )}
 
-      {tab === 'reviews' && <ReviewsAdmin auth={auth} onError={handle} />}
+      {tab === 'reviews' && <ReviewsAdmin onError={handle} />}
+      {tab === 'team' && <TeamAdmin me={staff} onError={handle} onSaved={setMessage} />}
+      {tab === 'audit' && <AuditLog onError={handle} />}
 
       {tab === 'applications' && (
         <div className="table-wrap">
@@ -427,7 +408,7 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
                     <select
                       className="select-sm"
                       value={a.status}
-                      onChange={(e) => act(() => adminApplicationStatus(auth, a.id, e.target.value as HostApplication['status']), `${a.farmhouseName} marked ${e.target.value.toLowerCase()}.`)}
+                      onChange={(e) => act(() => adminApplicationStatus(a.id, e.target.value as HostApplication['status']), `${a.farmhouseName} marked ${e.target.value.toLowerCase()}.`)}
                     >
                       <option value="NEW">New</option>
                       <option value="CONTACTED">Contacted</option>
@@ -446,7 +427,7 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
   )
 }
 
-function RefundIssues({ issues, auth, onChange }: { issues: RefundIssue[]; auth: string; onChange: () => void }) {
+function RefundIssues({ issues, onChange }: { issues: RefundIssue[]; onChange: () => void }) {
   if (issues.length === 0) return null
   return (
     <section className="panel panel-warn">
@@ -471,7 +452,7 @@ function RefundIssues({ issues, auth, onChange }: { issues: RefundIssue[]; auth:
                   type="button"
                   className="btn btn-ghost btn-sm"
                   onClick={() => {
-                    if (confirm(`Mark the refund of ${inr(i.amount)} as done by hand?`)) adminRefundDone(auth, i.id).then(onChange)
+                    if (confirm(`Mark the refund of ${inr(i.amount)} as done by hand?`)) adminRefundDone(i.id).then(onChange)
                   }}
                 >
                   Done by hand
@@ -485,13 +466,13 @@ function RefundIssues({ issues, auth, onChange }: { issues: RefundIssue[]; auth:
   )
 }
 
-function RevenueView({ r, auth, onChange }: { r: Revenue; auth: string; onChange: () => void }) {
+function RevenueView({ r, onChange }: { r: Revenue; onChange: () => void }) {
   const [period, setPeriod] = useState<'thisMonth' | 'allTime'>('thisMonth')
   const p = r[period]
   const max = Math.max(1, ...p.streams.map((s) => s.net))
   return (
     <>
-      <RefundIssues issues={r.refundIssues} auth={auth} onChange={onChange} />
+      <RefundIssues issues={r.refundIssues} onChange={onChange} />
       <div className="stats">
         <div><strong>{inr(p.net)}</strong><span>earned after GST · {p.label.toLowerCase()}</span></div>
         <div><strong>{r.liveListings}</strong><span>live farmhouses ({r.foundingListings} founding, {r.paidListings} paid)</span></div>
@@ -531,12 +512,12 @@ function RevenueView({ r, auth, onChange }: { r: Revenue; auth: string; onChange
           {inr(r.payoutsPending)}. Refunds so far: {inr(r.refunds)}. {r.boosted} farmhouse{r.boosted === 1 ? ' is' : 's are'} boosted now.
         </p>
       </section>
-      <GstRegister auth={auth} />
+      <GstRegister />
     </>
   )
 }
 
-function GstRegister({ auth }: { auth: string }) {
+function GstRegister() {
   const months = recentMonths()
   const [month, setMonth] = useState(months[0])
   const [error, setError] = useState<string | null>(null)
@@ -553,7 +534,7 @@ function GstRegister({ auth }: { auth: string }) {
         <button
           type="button"
           className="btn btn-outline btn-sm"
-          onClick={() => download(`/api/admin/invoices.csv?month=${month}`, `invoices-${month}.csv`, auth).catch((e: Error) => setError(e.message))}
+          onClick={() => download(`/api/admin/invoices.csv?month=${month}`, `invoices-${month}.csv`).catch((e: Error) => setError(e.message))}
         >
           <Icon name="download" size={16} /> Download CSV
         </button>
@@ -646,12 +627,10 @@ function fromDraft(d: Draft): PropertyForm {
 }
 
 function PropertyEditor({
-  auth,
   existing,
   onDone,
   onAuthError,
 }: {
-  auth: string
   existing: AdminProperty | null
   onDone: (saved: AdminProperty | null) => void
   onAuthError: () => void
@@ -660,8 +639,8 @@ function PropertyEditor({
   const { config } = useSite()
   const existingId = existing?.id
   const loadSpecials = useCallback(
-    () => (existingId ? adminSpecialPrices(auth, existingId) : Promise.resolve([])),
-    [auth, existingId],
+    () => (existingId ? adminSpecialPrices(existingId) : Promise.resolve([])),
+    [existingId],
   )
   const [error, setError] = useState<string | null>(null)
   const [fields, setFields] = useState<Record<string, string>>({})
@@ -677,7 +656,7 @@ function PropertyEditor({
     setFields({})
     try {
       const form = fromDraft(draft)
-      const saved = existing ? await adminUpdate(auth, existing.id, form) : await adminCreate(auth, form)
+      const saved = existing ? await adminUpdate(existing.id, form) : await adminCreate(form)
       onDone(saved)
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return onAuthError()
@@ -733,7 +712,7 @@ function PropertyEditor({
           <PhotoManager
             urls={draft.photoUrls.split('\n').filter(Boolean)}
             onChange={(urls) => setDraft((d) => ({ ...d, photoUrls: urls.join('\n') }))}
-            sign={() => signTeamUpload(auth, existingId)}
+            sign={() => signTeamUpload(existingId)}
             uploadEnabled={config?.services.photoUpload ?? false}
             allowLinks
           />
@@ -768,8 +747,8 @@ function PropertyEditor({
             dayUse={existing.dayUsePriceMin != null}
             night={existing.nightPriceMin != null}
             load={loadSpecials}
-            save={(sp) => adminSaveSpecialPrice(auth, existing.id, sp)}
-            remove={(day) => adminDeleteSpecialPrice(auth, existing.id, day)}
+            save={(sp) => adminSaveSpecialPrice(existing.id, sp)}
+            remove={(day) => adminDeleteSpecialPrice(existing.id, day)}
           />
         </fieldset>
       )}
@@ -802,11 +781,11 @@ function PropertyEditor({
   )
 }
 
-function ReviewsAdmin({ auth, onError }: { auth: string; onError: (e: unknown) => void }) {
+function ReviewsAdmin({ onError }: { onError: (e: unknown) => void }) {
   const [rows, setRows] = useState<ReviewView[] | null>(null)
   const load = useCallback(() => {
-    adminReviews(auth).then(setRows).catch(onError)
-  }, [auth, onError])
+    adminReviews().then(setRows).catch(onError)
+  }, [onError])
   useEffect(load, [load])
   if (!rows) return <p className="muted">Loading…</p>
   return (
@@ -826,7 +805,7 @@ function ReviewsAdmin({ auth, onError }: { auth: string; onError: (e: unknown) =
                 <button
                   type="button"
                   className="btn btn-sm btn-ghost"
-                  onClick={() => adminHideReview(auth, r.bookingReference, !r.hidden).then(load).catch(onError)}
+                  onClick={() => adminHideReview(r.bookingReference, !r.hidden).then(load).catch(onError)}
                 >
                   {r.hidden ? 'Show' : 'Hide'}
                 </button>
@@ -836,6 +815,154 @@ function ReviewsAdmin({ auth, onError }: { auth: string; onError: (e: unknown) =
           {rows.length === 0 && <tr><td colSpan={5} className="muted">No reviews yet.</td></tr>}
         </tbody>
       </table>
+    </div>
+  )
+}
+
+const roleHelp: Record<StaffRole, string> = {
+  OWNER: 'Everything, including this team list and the activity log',
+  MANAGER: 'Listings, bookings, refunds and payouts',
+  SUPPORT: 'Can look at everything, answer host sign-ups and hide reviews; can’t change listings or money',
+}
+
+function TeamAdmin({ me, onError, onSaved }: { me: StaffMe; onError: (e: unknown) => void; onSaved: (m: string) => void }) {
+  const [rows, setRows] = useState<StaffMember[] | null>(null)
+  const [form, setForm] = useState({ phone: '', name: '', role: 'SUPPORT' as StaffRole })
+  const load = useCallback(() => {
+    adminStaff().then(setRows).catch(onError)
+  }, [onError])
+  useEffect(load, [load])
+
+  async function save(m: { phone: string; name: string; role: StaffRole; active: boolean }, done: string) {
+    try {
+      await adminSaveStaff(m)
+      onSaved(done)
+      load()
+    } catch (e) {
+      onError(e)
+    }
+  }
+
+  return (
+    <div className="stack">
+      <form
+        className="panel row wrap"
+        onSubmit={(e) => {
+          e.preventDefault()
+          save({ ...form, active: true }, `${form.name} added. They log in at /admin with their mobile number.`)
+          setForm({ phone: '', name: '', role: 'SUPPORT' })
+        }}
+      >
+        <label className="field">
+          <span>Name</span>
+          <input required maxLength={100} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+        </label>
+        <label className="field">
+          <span>Mobile number</span>
+          <input required inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+        </label>
+        <label className="field">
+          <span>Role</span>
+          <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as StaffRole })}>
+            <option value="SUPPORT">Support</option>
+            <option value="MANAGER">Manager</option>
+            <option value="OWNER">Owner</option>
+          </select>
+        </label>
+        <button className="btn btn-brand" type="submit">Add to team</button>
+        <p className="muted small">{roleHelp[form.role]}.</p>
+      </form>
+      {rows === null ? (
+        <p className="muted">Loading…</p>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Name</th><th>Mobile</th><th>Role</th><th>Status</th><th /></tr></thead>
+            <tbody>
+              {rows.map((m) => (
+                <tr key={m.phone}>
+                  <td>{m.name}</td>
+                  <td className="mono">+{m.phone}</td>
+                  <td>
+                    <select
+                      value={m.role}
+                      disabled={m.phone === me.phone}
+                      onChange={(e) => save({ ...m, role: e.target.value as StaffRole }, `${m.name} is now ${e.target.value.toLowerCase()}.`)}
+                    >
+                      <option value="SUPPORT">Support</option>
+                      <option value="MANAGER">Manager</option>
+                      <option value="OWNER">Owner</option>
+                    </select>
+                  </td>
+                  <td>{m.active ? 'Active' : 'Removed'}</td>
+                  <td>
+                    {m.phone !== me.phone && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => save({ ...m, active: !m.active }, m.active ? `${m.name} removed from the team.` : `${m.name} is back on the team.`)}
+                      >
+                        {m.active ? 'Remove' : 'Restore'}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {rows.length === 0 && (
+                <tr><td colSpan={5} className="muted">Only the owners set in the server settings so far.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function AuditLog({ onError }: { onError: (e: unknown) => void }) {
+  const [rows, setRows] = useState<AuditEntry[]>([])
+  const [q, setQ] = useState('')
+  const [more, setMore] = useState(false)
+
+  const load = useCallback(
+    (search: string, before?: number) => {
+      adminAudit(search, before)
+        .then((r) => {
+          setRows((old) => (before ? [...old, ...r] : r))
+          setMore(r.length === 100)
+        })
+        .catch(onError)
+    },
+    [onError],
+  )
+  useEffect(() => load(''), [load])
+
+  return (
+    <div className="stack">
+      <form className="row" onSubmit={(e) => { e.preventDefault(); load(q) }}>
+        <input placeholder="Search: name, booking reference, action" value={q} onChange={(e) => setQ(e.target.value)} />
+        <button className="btn btn-outline" type="submit">Search</button>
+      </form>
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>When</th><th>Who</th><th>What</th><th>Result</th><th>Details</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <td className="nowrap">{prettyDateTime(r.at)}</td>
+                <td>{r.staffName}<br /><span className="muted small">{r.ip}</span></td>
+                <td className="mono small">{r.action}</td>
+                <td>{r.status < 400 ? 'Done' : `Failed (${r.status})`}</td>
+                <td className="mono small audit-detail">{r.detail}</td>
+              </tr>
+            ))}
+            {rows.length === 0 && <tr><td colSpan={5} className="muted">Nothing yet.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      {more && (
+        <button type="button" className="btn btn-outline" onClick={() => load(q, rows[rows.length - 1]?.id)}>Load more</button>
+      )}
     </div>
   )
 }

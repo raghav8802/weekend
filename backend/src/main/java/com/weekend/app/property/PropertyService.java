@@ -29,7 +29,7 @@ public class PropertyService {
     /** New listings start PENDING: hidden until the team has visited and verified them. */
     @Transactional
     public Property create(PropertyForm form) {
-        Property p = fromForm(UUID.randomUUID(), uniqueSlug(form.name(), form.area()), Tokens.hostToken(),
+        Property p = fromForm(UUID.randomUUID(), uniqueSlug(form.name(), form.area()), null,
                 PropertyStatus.PENDING, form);
         // The first farmhouses list free for a year; later ones need a paid plan to be shown.
         if (properties.countFounding() < props.pricing().foundingSlots()) {
@@ -51,14 +51,6 @@ public class PropertyService {
     public Property setStatus(UUID id, PropertyStatus status) {
         get(id);
         properties.updateStatus(id, status);
-        return get(id);
-    }
-
-    /** Use when a host's page link was shared with the wrong person: the old link stops working. */
-    @Transactional
-    public Property rotateHostToken(UUID id) {
-        get(id);
-        properties.updateHostToken(id, Tokens.hostToken());
         return get(id);
     }
 

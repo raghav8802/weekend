@@ -21,8 +21,7 @@ import org.springframework.http.MediaType;
 /** Request-to-book, part payments and security deposits. */
 @SpringBootTest(properties = {
         "spring.datasource.url=${TEST_DB_URL:jdbc:postgresql://localhost:5432/weekend_test}",
-        "app.admin.username=admin",
-        "app.admin.password=secret",
+        "app.owner-phones=9800000001",
         "app.demo.otp-on-screen=true",
         "app.demo.payments=true",
         "app.jobs.enabled=false",
@@ -42,7 +41,7 @@ class BookingOptionsTest extends IntegrationTestBase {
     void requestToBookWaitsForTheHost() throws Exception {
         JsonNode p = goLive(createProperty("Green Valley", "Chhattarpur", 40));
         String slug = p.get("slug").asText();
-        String host = p.get("hostToken").asText();
+        String host = p.get("id").asText();
         jdbc.sql("UPDATE properties SET instant_book = false").update();
         String token = login("9876520001");
         Map<String, Object> stay = dayUse(weekday(20));
@@ -145,7 +144,7 @@ class BookingOptionsTest extends IntegrationTestBase {
 
         // Day after the due date: cancelled. Six days out the host keeps half the rent, more than the advance.
         bookingService.runTimedJobs(due.plusDays(1), OffsetDateTime.now(), true);
-        mvc.perform(get("/api/host/" + p.get("hostToken").asText()))
+        mvc.perform(get("/api/host/" + p.get("id").asText()))
                 .andExpect(jsonPath("$.bookings[0].status").value("CANCELLED"))
                 .andExpect(jsonPath("$.bookings[0].refundAmount").value(0))
                 .andExpect(jsonPath("$.bookings[0].payoutAmount").value(4500));
@@ -154,7 +153,7 @@ class BookingOptionsTest extends IntegrationTestBase {
     @Test
     void hostClaimsDepositAndTeamDecides() throws Exception {
         JsonNode p = goLive(createProperty("Green Valley", "Chhattarpur", 40));
-        String host = p.get("hostToken").asText();
+        String host = p.get("id").asText();
         jdbc.sql("UPDATE properties SET security_deposit = 5000").update();
         String token = login("9876520004");
         JsonNode a = book(token, p.get("slug").asText(), dayUse(today), null);
@@ -183,7 +182,7 @@ class BookingOptionsTest extends IntegrationTestBase {
     void onlyGuestsWhoStayedCanReviewOnce() throws Exception {
         JsonNode p = goLive(createProperty("Green Valley", "Chhattarpur", 40));
         String slug = p.get("slug").asText();
-        String host = p.get("hostToken").asText();
+        String host = p.get("id").asText();
         String token = login("9876520005");
         JsonNode a = book(token, slug, dayUse(today.plusDays(3)), null);
         String ref = a.get("reference").asText();
@@ -261,16 +260,16 @@ class BookingOptionsTest extends IntegrationTestBase {
         String csv = mvc.perform(admin(get("/api/admin/invoices.csv").param("month", month)))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(csv).contains(numbers.get(0)).contains("998599").contains(",750,135,885");
-        mvc.perform(get("/api/host/" + p.get("hostToken").asText() + "/statement.pdf").param("month", month))
+        mvc.perform(get("/api/host/" + p.get("id").asText() + "/statement.pdf").param("month", month))
                 .andExpect(status().isOk());
-        mvc.perform(get("/api/host/" + p.get("hostToken").asText() + "/statement.pdf").param("month", "2999-01"))
+        mvc.perform(get("/api/host/" + p.get("id").asText() + "/statement.pdf").param("month", "2999-01"))
                 .andExpect(status().isBadRequest());
     }
 
     @Test
     void photoUploadsAreSignedAndHostsUseOnlyOurUploads() throws Exception {
         JsonNode p = goLive(createProperty("Green Valley", "Chhattarpur", 40));
-        String host = p.get("hostToken").asText();
+        String host = p.get("id").asText();
         JsonNode sig = json.readTree(mvc.perform(post("/api/host/" + host + "/uploads/sign"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         String folder = "weekend/" + p.get("id").asText();

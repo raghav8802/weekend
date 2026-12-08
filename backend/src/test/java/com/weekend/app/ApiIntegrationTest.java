@@ -1,7 +1,6 @@
 package com.weekend.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -28,8 +27,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 /** Runs against a real Postgres (the overlap rule needs it). Point TEST_DB_URL at an empty database. */
 @SpringBootTest(properties = {
         "spring.datasource.url=${TEST_DB_URL:jdbc:postgresql://localhost:5432/weekend_test}",
-        "app.admin.username=admin",
-        "app.admin.password=secret",
+        "app.owner-phones=9800000001",
         "app.leads.max-per-hour-per-ip=5",
         "app.brand-name=Weekend",
         "app.demo.otp-on-screen=true",
@@ -44,7 +42,8 @@ class ApiIntegrationTest extends IntegrationTestBase {
     @Test
     void adminEndpointsNeedLogin() throws Exception {
         mvc.perform(get("/api/admin/properties")).andExpect(status().isUnauthorized());
-        mvc.perform(get("/api/admin/properties").with(httpBasic("admin", "wrong"))).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/admin/properties").header("Authorization", "Bearer " + guestToken()))
+                .andExpect(status().isUnauthorized());
         mvc.perform(admin(get("/api/admin/properties"))).andExpect(status().isOk());
     }
 
@@ -157,14 +156,14 @@ class ApiIntegrationTest extends IntegrationTestBase {
         JsonNode call = createLead(slug, date, "DAY_USE", null, 10, "CALL", status().isCreated());
         assertThat(call.get("contactUrl").asText()).isEqualTo("tel:+919812345678");
 
-        String token = p.get("hostToken").asText();
+        String token = p.get("id").asText();
         mvc.perform(get("/api/host/" + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.summary.total").value(2))
                 .andExpect(jsonPath("$.summary.lastThirtyDays").value(2))
                 .andExpect(jsonPath("$.leads[0].reference").exists())
                 .andExpect(jsonPath("$.property.name").value("Green Valley"));
-        mvc.perform(get("/api/host/not-a-real-token")).andExpect(status().isNotFound());
+        mvc.perform(get("/api/host/" + java.util.UUID.randomUUID())).andExpect(status().isNotFound());
         mvc.perform(admin(get("/api/admin/leads"))).andExpect(jsonPath("$.length()").value(2));
     }
 
@@ -197,7 +196,7 @@ class ApiIntegrationTest extends IntegrationTestBase {
     void bookedOutcomeBlocksTheDates() throws Exception {
         JsonNode p = goLive(createProperty("Green Valley", "Chhattarpur", 40));
         String slug = p.get("slug").asText();
-        String token = p.get("hostToken").asText();
+        String token = p.get("id").asText();
         LocalDate date = today.plusDays(30);
         String leadId = leadId(token, createLead(slug, date, "NIGHT", 2, 20, "WHATSAPP", status().isCreated()));
 
@@ -221,7 +220,7 @@ class ApiIntegrationTest extends IntegrationTestBase {
     @Test
     void bookedOutcomeOnAlreadyBlockedDatesStillCounts() throws Exception {
         JsonNode p = goLive(createProperty("Green Valley", "Chhattarpur", 40));
-        String token = p.get("hostToken").asText();
+        String token = p.get("id").asText();
         LocalDate date = today.plusDays(8);
         String leadId = leadId(token,
                 createLead(p.get("slug").asText(), date, "DAY_USE", null, 20, "CALL", status().isCreated()));
@@ -240,9 +239,9 @@ class ApiIntegrationTest extends IntegrationTestBase {
         String blockId = json.readTree(block(a, d, d).andReturn().getResponse().getContentAsString())
                 .get("id").asText();
 
-        mvc.perform(delete("/api/host/" + b.get("hostToken").asText() + "/blocks/" + blockId))
+        mvc.perform(delete("/api/host/" + b.get("id").asText() + "/blocks/" + blockId))
                 .andExpect(status().isNotFound());
-        mvc.perform(delete("/api/host/" + a.get("hostToken").asText() + "/blocks/" + blockId))
+        mvc.perform(delete("/api/host/" + a.get("id").asText() + "/blocks/" + blockId))
                 .andExpect(status().isNoContent());
     }
 
@@ -257,11 +256,6 @@ class ApiIntegrationTest extends IntegrationTestBase {
                 .andExpect(jsonPath("$.name").value("Green Valley Farms"))
                 .andExpect(jsonPath("$.maxGuests").value(60))
                 .andExpect(jsonPath("$.slug").value(p.get("slug").asText()));
-
-        String oldToken = p.get("hostToken").asText();
-        mvc.perform(admin(post("/api/admin/properties/" + id + "/rotate-host-link")))
-                .andExpect(status().isOk());
-        mvc.perform(get("/api/host/" + oldToken)).andExpect(status().isNotFound());
     }
 
     // --- accounts, contacts, bookings, plans ---
@@ -317,8 +311,8 @@ class ApiIntegrationTest extends IntegrationTestBase {
     void protectedBookingPaysBlocksAndRefundsByPolicy() throws Exception {
         JsonNode p = goLive(createProperty("Green Valley", "Chhattarpur", 40));
         String slug = p.get("slug").asText();
-        String hostToken = p.get("hostToken").asText();
-        String addonId = json.readTree(mvc.perform(post("/api/host/" + hostToken + "/addons")
+        String hostId = p.get("id").asText();
+        String addonId = json.readTree(mvc.perform(post("/api/host/" + hostId + "/addons")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Veg buffet\",\"price\":500,\"unit\":\"PER_GUEST\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("id").asText();
@@ -357,7 +351,7 @@ class ApiIntegrationTest extends IntegrationTestBase {
         mvc.perform(get("/api/bookings/" + ref).header("Authorization", "Bearer " + login("9876544444")))
                 .andExpect(status().isNotFound());
         // The host sees it with the guest's number and their payout (rent + add-ons - 12% of add-ons).
-        mvc.perform(get("/api/host/" + hostToken))
+        mvc.perform(get("/api/host/" + hostId))
                 .andExpect(jsonPath("$.bookings[0].reference").value(ref))
                 .andExpect(jsonPath("$.bookings[0].guestPhone").value("919876533333"))
                 .andExpect(jsonPath("$.bookings[0].payoutAmount").value(48800))
@@ -412,7 +406,7 @@ class ApiIntegrationTest extends IntegrationTestBase {
         // Under 3 days before: a guest cancellation would refund nothing of the rent.
         mvc.perform(get("/api/bookings/" + a.get("reference").asText()).header("Authorization", "Bearer " + token))
                 .andExpect(jsonPath("$.refundIfCancelledNow").value(0));
-        mvc.perform(post("/api/host/" + p.get("hostToken").asText() + "/bookings/" + a.get("reference").asText()
+        mvc.perform(post("/api/host/" + p.get("id").asText() + "/bookings/" + a.get("reference").asText()
                         + "/cancel").contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Water problem\"}"))
                 .andExpect(jsonPath("$.refundAmount").value(15000 + 750 + 135))
                 .andExpect(jsonPath("$.cancelledBy").value("HOST"));
@@ -434,27 +428,27 @@ class ApiIntegrationTest extends IntegrationTestBase {
         JsonNode p = goLive(createProperty("Green Valley", "Chhattarpur", 40));
         assertThat(p.get("plan").asText()).isEqualTo("FOUNDING");
         String id = p.get("id").asText();
-        String hostToken = p.get("hostToken").asText();
+        String hostId = p.get("id").asText();
         goLive(createProperty("Sohna Retreat", "Sohna Road", 60));
 
         jdbc.sql("UPDATE properties SET plan_until = :d WHERE id = CAST(:id AS uuid)")
                 .param("d", today.minusDays(1)).param("id", id).update();
         mvc.perform(get("/api/properties")).andExpect(jsonPath("$.length()").value(1));
         mvc.perform(get("/api/properties/" + p.get("slug").asText())).andExpect(status().isNotFound());
-        mvc.perform(post("/api/host/" + hostToken + "/boost").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/host/" + hostId + "/boost").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"weeks\":1}")).andExpect(status().isBadRequest());
 
-        String pay = json.readTree(mvc.perform(post("/api/host/" + hostToken + "/plan")
+        String pay = json.readTree(mvc.perform(post("/api/host/" + hostId + "/plan")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"plan\":\"MONTHLY\"}"))
                 .andExpect(jsonPath("$.amount").value(1999))
                 .andReturn().getResponse().getContentAsString()).get("paymentReference").asText();
         demoPay(pay, true);
-        mvc.perform(get("/api/host/" + hostToken))
+        mvc.perform(get("/api/host/" + hostId))
                 .andExpect(jsonPath("$.plan.plan").value("MONTHLY"))
                 .andExpect(jsonPath("$.plan.listed").value(true))
                 .andExpect(jsonPath("$.plan.planUntil").value(today.plusMonths(1).toString()));
 
-        String boost = json.readTree(mvc.perform(post("/api/host/" + hostToken + "/boost")
+        String boost = json.readTree(mvc.perform(post("/api/host/" + hostId + "/boost")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"weeks\":2}"))
                 .andExpect(jsonPath("$.amount").value(998))
                 .andReturn().getResponse().getContentAsString()).get("paymentReference").asText();
@@ -481,7 +475,7 @@ class ApiIntegrationTest extends IntegrationTestBase {
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         goLive(p);
         String slug = p.get("slug").asText();
-        String hostToken = p.get("hostToken").asText();
+        String hostId = p.get("id").asText();
         LocalDate sat = today.plusDays(3);
         while (sat.getDayOfWeek() != java.time.DayOfWeek.SATURDAY) {
             sat = sat.plusDays(1);
@@ -501,7 +495,7 @@ class ApiIntegrationTest extends IntegrationTestBase {
 
         // The host sets a special price for one date; it replaces the weekend price.
         LocalDate party = sat.plusDays(7);
-        mvc.perform(put("/api/host/" + hostToken + "/special-prices").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(put("/api/host/" + hostId + "/special-prices").contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("day", party.toString(), "label", "New Year's Eve",
                                 "dayUsePrice", 60000))))
                 .andExpect(status().isOk())
@@ -519,7 +513,7 @@ class ApiIntegrationTest extends IntegrationTestBase {
                 .andExpect(jsonPath("$[7].dayUse").value(60000))
                 .andExpect(jsonPath("$[7].label").value("New Year's Eve"));
 
-        mvc.perform(delete("/api/host/" + hostToken + "/special-prices/" + party))
+        mvc.perform(delete("/api/host/" + hostId + "/special-prices/" + party))
                 .andExpect(jsonPath("$.length()").value(0));
 
         Map<String, Object> bad = form("Bad Prices", "Bijwasan", 60);

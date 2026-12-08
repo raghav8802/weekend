@@ -42,28 +42,45 @@ type Tab = 'overview' | 'bookings' | 'enquiries' | 'reviews' | 'calendar' | 'pho
 
 const planName = { NONE: 'No plan', FOUNDING: 'Founding host (free)', MONTHLY: 'Monthly', YEARLY: 'Yearly' }
 
-/** The host's private dashboard, opened from their link or after logging in with their number. */
+/** The host's dashboard. Opens for the person logged in with the farmhouse's host number (or the team). */
 export function HostPage() {
-  const { token = '' } = useParams()
-  const { pay, config } = useSite()
+  const { propertyId = '' } = useParams()
+  const { pay, config, me, ready, ensureLogin } = useSite()
   const [view, setView] = useState<HostView | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('overview')
-  const loadSpecials = useCallback(() => hostSpecialPrices(token), [token])
+  const loadSpecials = useCallback(() => hostSpecialPrices(propertyId), [propertyId])
 
   const load = useCallback(() => {
-    getHostView(token)
+    if (!me) return
+    getHostView(propertyId)
       .then((v) => {
         setView(v)
         setError(null)
       })
       .catch((e: ApiError) =>
-        setError(e.status === 404 ? 'This link is not valid. Ask the team for your latest host link.' : e.message),
+        setError(
+          e.status === 404
+            ? `This farmhouse isn't listed with +${me.phone}. Log in with the mobile number on your listing, or call our team.`
+            : e.message,
+        ),
       )
-  }, [token])
+  }, [propertyId, me])
 
   useEffect(load, [load])
+
+  if (ready && !me) {
+    return (
+      <div className="container narrow host-login">
+        <h1>Host login</h1>
+        <p className="muted">Log in with the mobile number on your listing to open your dashboard.</p>
+        <button type="button" className="btn btn-brand btn-lg" onClick={() => ensureLogin('Use the mobile number the team has on your listing.')}>
+          Log in with mobile number
+        </button>
+      </div>
+    )
+  }
 
   if (error) return <div className="container staff"><p className="alert alert-error">{error}</p></div>
   if (!view) return <div className="container staff"><p className="muted">Loading…</p></div>
@@ -76,7 +93,7 @@ export function HostPage() {
 
   async function outcome(lead: Lead, status: 'BOOKED' | 'NOT_BOOKED') {
     try {
-      const res = await setLeadOutcome(token, lead.id, status)
+      const res = await setLeadOutcome(propertyId, lead.id, status)
       setNotice(
         status === 'NOT_BOOKED'
           ? `Marked ${lead.reference} as not booked.`
@@ -105,19 +122,19 @@ export function HostPage() {
     if (kind === 'cancel') return cancel(b)
     try {
       if (kind === 'accept') {
-        await hostAcceptBooking(token, b.reference)
+        await hostAcceptBooking(propertyId, b.reference)
         setNotice(`Accepted. We’ve asked ${b.guestName} to pay; the booking is confirmed once they do.`)
       } else if (kind === 'decline') {
         const reason = window.prompt(`Decline ${b.guestName}’s request? Tell them why (optional):`, 'Not available on these dates')
         if (reason === null) return
-        await hostDeclineBooking(token, b.reference, reason)
+        await hostDeclineBooking(propertyId, b.reference, reason)
         setNotice(`Declined. We’ve told ${b.guestName}.`)
       } else {
         const amount = Number(window.prompt(`How much of the ${inr(b.deposit)} deposit do you claim for damage?`, String(b.deposit)))
         if (!amount) return
         const reason = window.prompt('What was damaged? Send photos to our team on WhatsApp too.')
         if (!reason) return
-        await hostClaimDeposit(token, b.reference, amount, reason)
+        await hostClaimDeposit(propertyId, b.reference, amount, reason)
         setNotice('Claim sent. Our team will check with the guest and decide within 3 working days.')
       }
       load()
@@ -132,7 +149,7 @@ export function HostPage() {
     )
     if (reason === null) return
     try {
-      await hostCancelBooking(token, b.reference, reason)
+      await hostCancelBooking(propertyId, b.reference, reason)
       setNotice(`${b.reference} cancelled. The guest has been refunded in full.`)
       load()
     } catch (e) {
@@ -238,7 +255,7 @@ export function HostPage() {
           <p className="muted small">Booked offline or not available? Block the dates so guests don’t ask for them.</p>
           <BlockForm
             onSave={async (from, to, note) => {
-              await blockDates(token, from, to, note)
+              await blockDates(propertyId, from, to, note)
               setNotice(`Blocked ${prettyDate(from)}${from !== to ? ` to ${prettyDate(to)}` : ''}.`)
               load()
             }}
@@ -258,7 +275,7 @@ export function HostPage() {
                     </span>
                   </span>
                   {b.source !== 'PLATFORM_BOOKING' && (
-                    <button type="button" className="btn btn-ghost" onClick={async () => { await unblock(token, b.id); load() }}>
+                    <button type="button" className="btn btn-ghost" onClick={async () => { await unblock(propertyId, b.id); load() }}>
                       Unblock
                     </button>
                   )}
@@ -276,8 +293,8 @@ export function HostPage() {
             dayUse={property.dayUsePriceMin != null}
             night={property.nightPriceMin != null}
             load={loadSpecials}
-            save={(sp) => hostSaveSpecialPrice(token, sp)}
-            remove={(day) => hostDeleteSpecialPrice(token, day)}
+            save={(sp) => hostSaveSpecialPrice(propertyId, sp)}
+            remove={(day) => hostDeleteSpecialPrice(propertyId, day)}
           />
         </section>
       )}
@@ -290,9 +307,9 @@ export function HostPage() {
           </p>
           <AddonEditor
             addons={addons}
-            onAdd={async (a) => { await addAddon(token, a); load() }}
-            onUpdate={async (id, a) => { await updateAddon(token, id, a); load() }}
-            onDelete={async (id) => { await deleteAddon(token, id); load() }}
+            onAdd={async (a) => { await addAddon(propertyId, a); load() }}
+            onUpdate={async (id, a) => { await updateAddon(propertyId, id, a); load() }}
+            onDelete={async (id) => { await deleteAddon(propertyId, id); load() }}
           />
         </section>
       )}
@@ -306,7 +323,7 @@ export function HostPage() {
           ) : (
             <ul className="review-list">
               {view.reviews.map((r) => (
-                <HostReview key={r.bookingReference} r={r} token={token} onDone={(m) => { setNotice(m); load() }} />
+                <HostReview key={r.bookingReference} r={r} propertyId={propertyId} onDone={(m) => { setNotice(m); load() }} />
               ))}
             </ul>
           )}
@@ -317,7 +334,7 @@ export function HostPage() {
         <section className="panel">
           <h2>Photos</h2>
           <p className="muted small">Guests decide on photos. Add bright, wide shots; drag your best one to the front as the cover. Changes show on your listing right away.</p>
-          <HostPhotos token={token} initial={property.photoUrls} uploadEnabled={config?.services.photoUpload ?? false} onSaved={(m) => { setNotice(m); load() }} />
+          <HostPhotos propertyId={propertyId} initial={property.photoUrls} uploadEnabled={config?.services.photoUpload ?? false} onSaved={(m) => { setNotice(m); load() }} />
         </section>
       )}
 
@@ -334,7 +351,7 @@ export function HostPage() {
               <div className="plan">
                 <h3>Monthly</h3>
                 <p className="plan-price">{inr(plan.monthlyPrice)}<span> / month</span></p>
-                <button type="button" className="btn btn-outline btn-block" onClick={() => checkout(() => buyHostPlan(token, 'MONTHLY'), 'Plan extended by a month.')}>
+                <button type="button" className="btn btn-outline btn-block" onClick={() => checkout(() => buyHostPlan(propertyId, 'MONTHLY'), 'Plan extended by a month.')}>
                   Pay monthly
                 </button>
               </div>
@@ -342,7 +359,7 @@ export function HostPage() {
                 <span className="badge">2 months free</span>
                 <h3>Yearly</h3>
                 <p className="plan-price">{inr(plan.yearlyPrice)}<span> / year</span></p>
-                <button type="button" className="btn btn-brand btn-block" onClick={() => checkout(() => buyHostPlan(token, 'YEARLY'), 'Plan extended by a year.')}>
+                <button type="button" className="btn btn-brand btn-block" onClick={() => checkout(() => buyHostPlan(propertyId, 'YEARLY'), 'Plan extended by a year.')}>
                   Pay yearly
                 </button>
               </div>
@@ -359,7 +376,7 @@ export function HostPage() {
                   type="button"
                   className="btn btn-outline"
                   disabled={!plan.listed}
-                  onClick={() => checkout(() => buyBoost(token, w), `Boosted for ${w} week${w === 1 ? '' : 's'}.`)}
+                  onClick={() => checkout(() => buyBoost(propertyId, w), `Boosted for ${w} week${w === 1 ? '' : 's'}.`)}
                 >
                   {w} week{w === 1 ? '' : 's'} · {inr(plan.boostPerWeek * w)}
                 </button>
@@ -369,11 +386,11 @@ export function HostPage() {
           <section className="panel">
             <h2>Statements and invoices</h2>
             <p className="muted small">A monthly statement lists your stays, payouts and our charges. Download it for your accounts.</p>
-            <Statements token={token} onError={setNotice} />
+            <Statements propertyId={propertyId} onError={setNotice} />
             <h3>Our invoices to you</h3>
             <InvoiceList
-              load={() => getHostInvoices(token)}
-              pdfPath={(id) => `/api/host/${encodeURIComponent(token)}/invoices/${id}.pdf`}
+              load={() => getHostInvoices(propertyId)}
+              pdfPath={(id) => `/api/host/${encodeURIComponent(propertyId)}/invoices/${id}.pdf`}
               empty="No invoices yet. You get one for each plan or boost you buy."
             />
           </section>
@@ -596,7 +613,7 @@ function BlockForm({ onSave }: { onSave: (from: string, to: string, note?: strin
   )
 }
 
-function HostReview({ r, token, onDone }: { r: ReviewView; token: string; onDone: (msg: string) => void }) {
+function HostReview({ r, propertyId, onDone }: { r: ReviewView; propertyId: string; onDone: (msg: string) => void }) {
   const [reply, setReply] = useState('')
   const [open, setOpen] = useState(false)
   return (
@@ -618,7 +635,7 @@ function HostReview({ r, token, onDone }: { r: ReviewView; token: string; onDone
           onSubmit={async (e) => {
             e.preventDefault()
             try {
-              await hostReplyReview(token, r.bookingReference, reply)
+              await hostReplyReview(propertyId, r.bookingReference, reply)
               onDone('Reply posted.')
             } catch (err) {
               onDone(err instanceof Error ? err.message : 'Could not post the reply')
@@ -635,7 +652,7 @@ function HostReview({ r, token, onDone }: { r: ReviewView; token: string; onDone
   )
 }
 
-function Statements({ token, onError }: { token: string; onError: (m: string) => void }) {
+function Statements({ propertyId, onError }: { propertyId: string; onError: (m: string) => void }) {
   const months = recentMonths()
   const [month, setMonth] = useState(months[0])
   return (
@@ -647,7 +664,7 @@ function Statements({ token, onError }: { token: string; onError: (m: string) =>
         type="button"
         className="btn btn-outline btn-sm"
         onClick={() =>
-          download(`/api/host/${encodeURIComponent(token)}/statement.pdf?month=${month}`, `statement-${month}.pdf`).catch((e: Error) => onError(e.message))
+          download(`/api/host/${encodeURIComponent(propertyId)}/statement.pdf?month=${month}`, `statement-${month}.pdf`).catch((e: Error) => onError(e.message))
         }
       >
         <Icon name="download" size={16} /> Download statement
@@ -656,13 +673,13 @@ function Statements({ token, onError }: { token: string; onError: (m: string) =>
   )
 }
 
-function HostPhotos({ token, initial, uploadEnabled, onSaved }: { token: string; initial: string[]; uploadEnabled: boolean; onSaved: (m: string) => void }) {
+function HostPhotos({ propertyId, initial, uploadEnabled, onSaved }: { propertyId: string; initial: string[]; uploadEnabled: boolean; onSaved: (m: string) => void }) {
   const [urls, setUrls] = useState(initial)
   const [saving, setSaving] = useState(false)
   const changed = urls.join('|') !== initial.join('|')
   return (
     <>
-      <PhotoManager urls={urls} onChange={setUrls} sign={() => signHostUpload(token)} uploadEnabled={uploadEnabled} />
+      <PhotoManager urls={urls} onChange={setUrls} sign={() => signHostUpload(propertyId)} uploadEnabled={uploadEnabled} />
       <button
         type="button"
         className="btn btn-brand"
@@ -670,7 +687,7 @@ function HostPhotos({ token, initial, uploadEnabled, onSaved }: { token: string;
         onClick={async () => {
           setSaving(true)
           try {
-            await saveHostPhotos(token, urls)
+            await saveHostPhotos(propertyId, urls)
             onSaved('Photos saved.')
           } catch (e) {
             onSaved(e instanceof Error ? e.message : 'Could not save the photos')

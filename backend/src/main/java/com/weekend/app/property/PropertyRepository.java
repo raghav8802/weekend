@@ -35,10 +35,6 @@ public class PropertyRepository {
         return jdbc.sql("SELECT * FROM properties WHERE slug = :slug").param("slug", slug).query(MAPPER).optional();
     }
 
-    public Optional<Property> findByHostToken(String token) {
-        return jdbc.sql("SELECT * FROM properties WHERE host_token = :t").param("t", token).query(MAPPER).optional();
-    }
-
     /** Live farmhouses whose plan's last day is this day. */
     public List<Property> planEndingOn(LocalDate day) {
         return jdbc.sql("SELECT * FROM properties WHERE status = 'LIVE' AND plan_until = :d")
@@ -166,11 +162,6 @@ public class PropertyRepository {
                 .param("status", status.name())
                 .param("id", id)
                 .update();
-    }
-
-    public void updateHostToken(UUID id, String token) {
-        jdbc.sql("UPDATE properties SET host_token = :t, updated_at = now() WHERE id = :id")
-                .param("t", token).param("id", id).update();
     }
 
     private static Map<String, Object> detailParams(Property p) {

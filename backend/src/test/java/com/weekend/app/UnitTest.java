@@ -29,7 +29,7 @@ class UnitTest {
 
     @Test
     void tokens() {
-        assertThat(Tokens.hostToken()).hasSize(43).doesNotContain("+", "/", "=");
+        assertThat(Tokens.sessionToken()).hasSize(43).doesNotContain("+", "/", "=");
         assertThat(Tokens.leadReference()).matches("WK-[A-HJ-NP-Z2-9]{6}");
     }
 

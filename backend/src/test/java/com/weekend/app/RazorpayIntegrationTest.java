@@ -31,8 +31,7 @@ import org.springframework.test.context.DynamicPropertySource;
 /** Real-payment mode against a fake Razorpay server: orders, signatures, webhooks, refunds, expiry. */
 @SpringBootTest(properties = {
         "spring.datasource.url=${TEST_DB_URL:jdbc:postgresql://localhost:5432/weekend_test}",
-        "app.admin.username=admin",
-        "app.admin.password=secret",
+        "app.owner-phones=9800000001",
         "app.demo.otp-on-screen=true",
         "app.demo.payments=false",
         "app.jobs.enabled=false",

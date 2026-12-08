@@ -30,9 +30,12 @@ public class DocumentController {
     private final BookingRepository bookings;
     private final PropertyRepository properties;
     private final AuthService auth;
+    private final com.weekend.app.host.HostAccess hostAccess;
 
     public DocumentController(Documents documents, InvoiceService invoices, BookingRepository bookings,
-                              PropertyRepository properties, AuthService auth) {
+                              PropertyRepository properties, AuthService auth,
+                              com.weekend.app.host.HostAccess hostAccess) {
+        this.hostAccess = hostAccess;
         this.documents = documents;
         this.invoices = invoices;
         this.bookings = bookings;
@@ -73,22 +76,22 @@ public class DocumentController {
 
     // ---------- Hosts ----------
 
-    @GetMapping("/api/host/{token}/invoices")
-    public List<InvoiceSummary> hostInvoices(@PathVariable String token) {
-        return invoices.forHost(host(token).id()).stream().map(InvoiceSummary::of).toList();
+    @GetMapping("/api/host/{propertyId}/invoices")
+    public List<InvoiceSummary> hostInvoices(@PathVariable UUID propertyId) {
+        return invoices.forHost(host(propertyId).id()).stream().map(InvoiceSummary::of).toList();
     }
 
-    @GetMapping("/api/host/{token}/invoices/{id}.pdf")
-    public ResponseEntity<byte[]> hostInvoice(@PathVariable String token, @PathVariable UUID id) {
-        Property p = host(token);
+    @GetMapping("/api/host/{propertyId}/invoices/{id}.pdf")
+    public ResponseEntity<byte[]> hostInvoice(@PathVariable UUID propertyId, @PathVariable UUID id) {
+        Property p = host(propertyId);
         Invoice inv = invoices.byId(id).filter(i -> p.id().equals(i.propertyId()) && i.guestId() == null)
                 .orElseThrow(() -> ApiException.notFound("Invoice"));
         return pdf(fileName(inv), documents.invoice(inv));
     }
 
-    @GetMapping("/api/host/{token}/statement.pdf")
-    public ResponseEntity<byte[]> statement(@PathVariable String token, @RequestParam String month) {
-        Property p = host(token);
+    @GetMapping("/api/host/{propertyId}/statement.pdf")
+    public ResponseEntity<byte[]> statement(@PathVariable UUID propertyId, @RequestParam String month) {
+        Property p = host(propertyId);
         YearMonth m = month(month);
         return pdf("statement-" + p.slug() + "-" + m, documents.hostStatement(p, m));
     }
@@ -136,8 +139,8 @@ public class DocumentController {
         return pdf("statement-" + p.slug() + "-" + m, documents.hostStatement(p, m));
     }
 
-    private Property host(String token) {
-        return properties.findByHostToken(token).orElseThrow(() -> ApiException.notFound("Host page"));
+    private Property host(UUID propertyId) {
+        return hostAccess.property(propertyId);
     }
 
     private static YearMonth month(String s) {

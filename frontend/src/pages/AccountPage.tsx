@@ -22,7 +22,7 @@ type Tab = 'trips' | 'contacts' | 'profile'
 
 /** The guest's own page: protected bookings, hosts they contacted, contact credits and profile. */
 export function AccountPage() {
-  const { me, ready, ensureLogin, logout, refreshMe, pay } = useSite()
+  const { me, ready, ensureLogin, logout, logoutEverywhere, refreshMe, pay } = useSite()
   const navigate = useNavigate()
   const [tab, setTab] = useState<Tab>('trips')
   const [bookings, setBookings] = useState<Booking[] | null>(null)
@@ -85,7 +85,7 @@ export function AccountPage() {
           <Icon name="home" size={18} />
           <span>You host {hosting.length === 1 ? hosting[0].name : `${hosting.length} farmhouses`}.</span>
           {hosting.map((h) => (
-            <Link key={h.hostToken} className="btn btn-sm btn-dark" to={`/host/${h.hostToken}`}>Open {hosting.length > 1 ? h.name : 'host dashboard'}</Link>
+            <Link key={h.id} className="btn btn-sm btn-dark" to={`/host/${h.id}`}>Open {hosting.length > 1 ? h.name : 'host dashboard'}</Link>
           ))}
         </div>
       )}
@@ -170,9 +170,23 @@ export function AccountPage() {
             <p className="muted small">For our fees: booking protection, contact packs and planner passes. Each booking’s receipt is on its booking page.</p>
             <InvoiceList load={getMyInvoices} pdfPath={(id) => `/api/me/invoices/${id}.pdf`} />
           </div>
-          <button type="button" className="btn btn-outline" onClick={async () => { await logout(); navigate('/') }}>
-            <Icon name="logout" size={16} /> Log out
-          </button>
+          <div className="row-actions">
+            <button type="button" className="btn btn-outline" onClick={async () => { await logout(); navigate('/') }}>
+              <Icon name="logout" size={16} /> Log out
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={async () => {
+                if (!window.confirm('Log out on every phone and computer where you are logged in with this number?')) return
+                await logoutEverywhere()
+                navigate('/')
+              }}
+            >
+              Log out on all devices
+            </button>
+          </div>
+          {me.teamRole && <Link to="/admin" className="btn btn-dark">Open team pages</Link>}
         </section>
       )}
     </div>

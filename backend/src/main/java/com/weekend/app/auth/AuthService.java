@@ -6,6 +6,7 @@ import com.weekend.app.common.Tokens;
 import com.weekend.app.config.AppProperties;
 import com.weekend.app.lead.LeadRateLimiter;
 import com.weekend.app.notify.Msg91Client;
+import com.weekend.app.staff.StaffService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -41,9 +42,11 @@ public class AuthService {
     private final LeadRateLimiter limiter;
     private final BotCheck botCheck;
     private final Msg91Client sms;
+    private final StaffService staff;
 
     public AuthService(JdbcClient jdbc, GuestRepository guests, AppProperties props, LeadRateLimiter limiter,
-                       BotCheck botCheck, Msg91Client sms) {
+                       BotCheck botCheck, Msg91Client sms, StaffService staff) {
+        this.staff = staff;
         this.jdbc = jdbc;
         this.guests = guests;
         this.props = props;
@@ -95,7 +98,9 @@ public class AuthService {
                 .param("hash", Tokens.sha256(phone + ":" + code))
                 .param("expires", OffsetDateTime.now().plus(CODE_LIFETIME))
                 .update();
-        if (props.demo().otpOnScreen()) {
+        // Numbers that manage something (team members, hosts) always get a real SMS, so a test site that shows
+        // codes on screen can't be used to open team or host pages.
+        if (props.demo().otpOnScreen() && !managesSomething(phone)) {
             return new CodeSent(phone, code);
         }
         if (!sms.enabled()) {
@@ -134,7 +139,7 @@ public class AuthService {
         jdbc.sql("DELETE FROM otp_codes WHERE phone = :phone").param("phone", phone).update();
 
         Guest guest = guests.findOrCreate(phone);
-        String token = Tokens.hostToken();
+        String token = Tokens.sessionToken();
         jdbc.sql("INSERT INTO sessions (token_hash, guest_id, expires_at) VALUES (:hash, :guest, :expires)")
                 .param("hash", Tokens.sha256(token))
                 .param("guest", guest.id())
@@ -144,18 +149,48 @@ public class AuthService {
     }
 
     public void logout(HttpServletRequest request) {
-        bearer(request).ifPresent(t -> jdbc.sql("DELETE FROM sessions WHERE token_hash = :hash")
+        sessionToken(request).ifPresent(t -> jdbc.sql("DELETE FROM sessions WHERE token_hash = :hash")
                 .param("hash", Tokens.sha256(t)).update());
     }
 
-    /** The logged-in guest, if the request carries a valid session token. */
+    /** The logged-in person, if the request carries a valid session (cookie, or a Bearer token for API clients). */
     public Optional<Guest> current(HttpServletRequest request) {
-        return bearer(request).flatMap(token -> jdbc.sql("""
+        Object cached = request.getAttribute(CURRENT);
+        if (cached instanceof Guest g) {
+            return Optional.of(g);
+        }
+        Optional<Guest> found = sessionToken(request).flatMap(token -> jdbc.sql("""
                         SELECT guest_id FROM sessions WHERE token_hash = :hash AND expires_at > now()
                         """)
                 .param("hash", Tokens.sha256(token))
                 .query(java.util.UUID.class).optional())
                 .flatMap(guests::findById);
+        found.ifPresent(g -> request.setAttribute(CURRENT, g));
+        return found;
+    }
+
+    private static final String CURRENT = AuthService.class.getName() + ".current";
+
+    /** Bearer header first (API clients and tests), then the httpOnly cookie the website uses. */
+    public static Optional<String> sessionToken(HttpServletRequest request) {
+        return bearer(request).or(() -> SessionCookie.read(request));
+    }
+
+    /** Logs out every device this person is logged in on. */
+    public void logoutEverywhere(Guest guest) {
+        jdbc.sql("DELETE FROM sessions WHERE guest_id = :g").param("g", guest.id()).update();
+    }
+
+    /** Expired sessions and login codes, removed by the nightly clean-up. */
+    public int purgeExpired() {
+        int n = jdbc.sql("DELETE FROM sessions WHERE expires_at < now()").update();
+        n += jdbc.sql("DELETE FROM otp_codes WHERE expires_at < now() - interval '1 day'").update();
+        return n;
+    }
+
+    private boolean managesSomething(String phone) {
+        return staff.isStaff(phone) || jdbc.sql("SELECT EXISTS (SELECT 1 FROM properties WHERE host_phone = :p)")
+                .param("p", phone).query(Boolean.class).single();
     }
 
     public Guest require(HttpServletRequest request) {
@@ -163,7 +198,7 @@ public class AuthService {
                 () -> new ApiException(HttpStatus.UNAUTHORIZED, "Please log in with your mobile number"));
     }
 
-    private static Optional<String> bearer(HttpServletRequest request) {
+    static Optional<String> bearer(HttpServletRequest request) {
         String header = request.getHeader("Authorization");
         if (header == null || !header.startsWith("Bearer ")) {
             return Optional.empty();

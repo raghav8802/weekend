@@ -62,11 +62,6 @@ public class AdminPropertyController {
     public record StatusChange(@NotNull PropertyStatus status) {
     }
 
-    @GetMapping("/me")
-    public void me() {
-        // 200 when the login is right; the admin page uses it to check the password.
-    }
-
     @GetMapping("/properties")
     public List<Property> list() {
         return properties.findAll();
@@ -91,11 +86,6 @@ public class AdminPropertyController {
     @PostMapping("/properties/{id}/status")
     public Property status(@PathVariable UUID id, @Valid @RequestBody StatusChange change) {
         return service.setStatus(id, change.status());
-    }
-
-    @PostMapping("/properties/{id}/rotate-host-link")
-    public Property rotateHostLink(@PathVariable UUID id) {
-        return service.rotateHostToken(id);
     }
 
     @GetMapping("/leads")

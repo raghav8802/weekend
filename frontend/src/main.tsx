@@ -28,7 +28,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="bookings/:ref" element={<BookingPage />} />
             <Route path="account" element={<AccountPage />} />
             <Route path="host" element={<HostLoginPage />} />
-            <Route path="host/:token" element={<HostPage />} />
+            <Route path="host/:propertyId" element={<HostPage />} />
             <Route path="admin" element={<AdminPage />} />
             <Route path="list-your-farmhouse" element={<ListYourFarmhousePage />} />
             <Route path="how-it-works" element={<HowItWorksPage />} />

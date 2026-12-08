@@ -1,6 +1,10 @@
 package com.weekend.app.account;
 
 import com.weekend.app.auth.AuthService;
+import com.weekend.app.auth.SessionCookie;
+import com.weekend.app.host.HostAccess;
+import com.weekend.app.staff.StaffService;
+import jakarta.servlet.http.HttpServletResponse;
 import com.weekend.app.auth.AuthService.CodeSent;
 import com.weekend.app.auth.Guest;
 import com.weekend.app.auth.GuestRepository;
@@ -41,10 +45,14 @@ public class AccountController {
     private final PaymentService payments;
     private final PropertyRepository properties;
     private final AppProperties props;
+    private final HostAccess hostAccess;
+    private final StaffService staff;
 
     public AccountController(AuthService auth, GuestRepository guests, LeadService leadService, LeadRepository leads,
                              BookingService bookings, PaymentService payments, PropertyRepository properties,
-                             AppProperties props) {
+                             AppProperties props, HostAccess hostAccess, StaffService staff) {
+        this.hostAccess = hostAccess;
+        this.staff = staff;
         this.auth = auth;
         this.guests = guests;
         this.leadService = leadService;
@@ -64,17 +72,18 @@ public class AccountController {
     public record NameRequest(@NotBlank @Size(max = 100) String name) {
     }
 
-    public record Me(String phone, String name, Allowance contacts, int hosting) {
+    public record Me(String phone, String name, Allowance contacts, int hosting, String teamRole) {
     }
 
-    public record LoggedIn(String token, Me me) {
+    /** Staff: the team role, when this number is on the team (the site then shows the team pages link). */
+    public record LoggedIn(Me me) {
     }
 
     public record Purchase(String paymentReference, int amount, String description) {
     }
 
-    /** A farmhouse this guest's number hosts, with the link to its host page. */
-    public record Hosting(String name, String area, String slug, String hostToken, String status) {
+    /** A farmhouse this guest's number hosts; its id opens the host page. */
+    public record Hosting(java.util.UUID id, String name, String area, String slug, String status) {
     }
 
     @PostMapping("/api/auth/code")
@@ -83,15 +92,26 @@ public class AccountController {
     }
 
     @PostMapping("/api/auth/verify")
-    public LoggedIn verify(@Valid @RequestBody VerifyRequest req, HttpServletRequest http) {
+    public LoggedIn verify(@Valid @RequestBody VerifyRequest req, HttpServletRequest http,
+                           HttpServletResponse response) {
         var session = auth.verify(req.phone(), req.code(), http.getRemoteAddr());
-        return new LoggedIn(session.token(), me(session.guest()));
+        SessionCookie.set(response, session.token(), SessionCookie.secure(http));
+        return new LoggedIn(me(session.guest()));
     }
 
     @PostMapping("/api/auth/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void logout(HttpServletRequest http) {
+    public void logout(HttpServletRequest http, HttpServletResponse response) {
         auth.logout(http);
+        SessionCookie.clear(response, SessionCookie.secure(http));
+    }
+
+    /** Logs out every phone and computer this number is logged in on (for a lost phone or a shared computer). */
+    @PostMapping("/api/auth/logout-all")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void logoutAll(HttpServletRequest http, HttpServletResponse response) {
+        auth.logoutEverywhere(auth.require(http));
+        SessionCookie.clear(response, SessionCookie.secure(http));
     }
 
     @GetMapping("/api/me")
@@ -129,21 +149,16 @@ public class AccountController {
                 "Planner pass: unlimited contacts for 30 days");
     }
 
-    /**
-     * Farmhouses whose host number is this guest's verified number. While login codes are shown on screen
-     * (demo mode) anyone could log in as any number, so only sample listings are opened this way then.
-     */
+    /** Farmhouses whose host number is this guest's verified number (see HostAccess). */
     @GetMapping("/api/me/hosting")
     public List<Hosting> hosting(HttpServletRequest http) {
         return hostedBy(auth.require(http)).stream()
-                .map(p -> new Hosting(p.name(), p.area(), p.slug(), p.hostToken(), p.status().name()))
+                .map(p -> new Hosting(p.id(), p.name(), p.area(), p.slug(), p.status().name()))
                 .toList();
     }
 
     private List<Property> hostedBy(Guest g) {
-        return properties.findByHostPhone(g.phone()).stream()
-                .filter(p -> !props.demo().otpOnScreen() || p.demo())
-                .toList();
+        return properties.findByHostPhone(g.phone()).stream().filter(p -> hostAccess.isHost(g, p)).toList();
     }
 
     private Purchase purchase(Guest g, Purpose purpose, int price, String description) {
@@ -152,6 +167,7 @@ public class AccountController {
     }
 
     private Me me(Guest g) {
-        return new Me(g.phone(), g.name(), leadService.allowance(g.id()), hostedBy(g).size());
+        return new Me(g.phone(), g.name(), leadService.allowance(g.id()), hostedBy(g).size(),
+                staff.active(g.phone()).map(st -> st.role().name()).orElse(null));
     }
 }

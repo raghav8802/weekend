@@ -14,8 +14,8 @@ public final class Tokens {
     private Tokens() {
     }
 
-    /** 32 random bytes, URL-safe: the secret in a host's page link. */
-    public static String hostToken() {
+    /** 32 random bytes, URL-safe: a login session's secret. Only its hash is stored. */
+    public static String sessionToken() {
         byte[] bytes = new byte[32];
         RANDOM.nextBytes(bytes);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);

@@ -46,11 +46,11 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The host's own page, opened with the secret link the team sends them on WhatsApp.
+ * The host's own page. Hosts log in with the mobile number on their listing (see HostAccess).
  * Hosts see their leads, block dates and say which leads became bookings.
  */
 @RestController
-@RequestMapping("/api/host/{token}")
+@RequestMapping("/api/host/{propertyId}")
 public class HostController {
 
     private static final int MAX_BLOCK_DAYS = 120;
@@ -66,12 +66,14 @@ public class HostController {
     private final com.weekend.app.property.PriceService prices;
 
     private final com.weekend.app.review.ReviewService reviewService;
+    private final HostAccess hostAccess;
 
     public HostController(PropertyRepository properties, LeadRepository leads, AvailabilityRepository availability,
                           AddonRepository addons, BookingService bookings, PaymentService payments,
                           PaymentRepository paymentRecords, AppProperties props,
                           com.weekend.app.property.PriceService prices,
-                          com.weekend.app.review.ReviewService reviewService) {
+                          com.weekend.app.review.ReviewService reviewService, HostAccess hostAccess) {
+        this.hostAccess = hostAccess;
         this.prices = prices;
         this.reviewService = reviewService;
         this.properties = properties;
@@ -150,8 +152,8 @@ public class HostController {
     }
 
     @GetMapping
-    public HostView view(@PathVariable String token) {
-        Property p = host(token);
+    public HostView view(@PathVariable UUID propertyId) {
+        Property p = host(propertyId);
         List<Lead> all = leads.findByProperty(p.id(), 200);
         LocalDate today = LocalDate.now(LeadService.INDIA);
         int booked = (int) all.stream().filter(l -> l.status() == LeadStatus.BOOKED).count();
@@ -185,23 +187,23 @@ public class HostController {
     // ---------- Special-date prices ----------
 
     @GetMapping("/special-prices")
-    public List<com.weekend.app.property.SpecialPrice> specialPrices(@PathVariable String token) {
-        return prices.upcomingSpecials(host(token).id(), LocalDate.now(LeadService.INDIA));
+    public List<com.weekend.app.property.SpecialPrice> specialPrices(@PathVariable UUID propertyId) {
+        return prices.upcomingSpecials(host(propertyId).id(), LocalDate.now(LeadService.INDIA));
     }
 
     @PutMapping("/special-prices")
     public List<com.weekend.app.property.SpecialPrice> saveSpecialPrice(
-            @PathVariable String token, @Valid @RequestBody com.weekend.app.property.PriceService.SpecialPriceForm form) {
-        Property p = host(token);
+            @PathVariable UUID propertyId, @Valid @RequestBody com.weekend.app.property.PriceService.SpecialPriceForm form) {
+        Property p = host(propertyId);
         LocalDate today = LocalDate.now(LeadService.INDIA);
         prices.saveSpecial(p, form, today);
         return prices.upcomingSpecials(p.id(), today);
     }
 
     @DeleteMapping("/special-prices/{day}")
-    public List<com.weekend.app.property.SpecialPrice> deleteSpecialPrice(@PathVariable String token,
+    public List<com.weekend.app.property.SpecialPrice> deleteSpecialPrice(@PathVariable UUID propertyId,
                                                                           @PathVariable LocalDate day) {
-        Property p = host(token);
+        Property p = host(propertyId);
         prices.deleteSpecial(p.id(), day);
         return prices.upcomingSpecials(p.id(), LocalDate.now(LeadService.INDIA));
     }
@@ -210,8 +212,8 @@ public class HostController {
 
     @PostMapping("/addons")
     @ResponseStatus(HttpStatus.CREATED)
-    public Addon addAddon(@PathVariable String token, @Valid @RequestBody AddonForm form) {
-        Property p = host(token);
+    public Addon addAddon(@PathVariable UUID propertyId, @Valid @RequestBody AddonForm form) {
+        Property p = host(propertyId);
         if (addons.forProperty(p.id(), false).size() >= 20) {
             throw ApiException.badRequest("You can offer up to 20 add-ons");
         }
@@ -219,9 +221,9 @@ public class HostController {
     }
 
     @PutMapping("/addons/{addonId}")
-    public Addon updateAddon(@PathVariable String token, @PathVariable UUID addonId,
+    public Addon updateAddon(@PathVariable UUID propertyId, @PathVariable UUID addonId,
                              @Valid @RequestBody AddonForm form) {
-        Property p = host(token);
+        Property p = host(propertyId);
         if (addons.update(addonId, p.id(), form.name().trim(), blankToEmpty(form.description()), form.price(),
                 form.unit(), form.active() == null || form.active()) == 0) {
             throw ApiException.notFound("Add-on");
@@ -231,8 +233,8 @@ public class HostController {
 
     @DeleteMapping("/addons/{addonId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteAddon(@PathVariable String token, @PathVariable UUID addonId) {
-        if (addons.delete(addonId, host(token).id()) == 0) {
+    public void deleteAddon(@PathVariable UUID propertyId, @PathVariable UUID addonId) {
+        if (addons.delete(addonId, host(propertyId).id()) == 0) {
             throw ApiException.notFound("Add-on");
         }
     }
@@ -240,8 +242,8 @@ public class HostController {
     // ---------- Plan and boost ----------
 
     @PostMapping("/plan")
-    public Checkout buyPlan(@PathVariable String token, @Valid @RequestBody PlanRequest req) {
-        Property p = host(token);
+    public Checkout buyPlan(@PathVariable UUID propertyId, @Valid @RequestBody PlanRequest req) {
+        Property p = host(propertyId);
         int price = req.plan() == Plan.YEARLY ? props.pricing().planYearly() : props.pricing().planMonthly();
         Payment pay = payments.create(Purpose.SUBSCRIPTION, price, payments.gstInside(price), null, p.id(), null,
                 req.plan().name());
@@ -250,8 +252,8 @@ public class HostController {
     }
 
     @PostMapping("/boost")
-    public Checkout buyBoost(@PathVariable String token, @Valid @RequestBody BoostRequest req) {
-        Property p = host(token);
+    public Checkout buyBoost(@PathVariable UUID propertyId, @Valid @RequestBody BoostRequest req) {
+        Property p = host(propertyId);
         if (!p.isListed(LocalDate.now(LeadService.INDIA))) {
             throw ApiException.badRequest("Your farmhouse must be live with an active plan before you boost it");
         }
@@ -265,38 +267,38 @@ public class HostController {
     // ---------- Protected bookings ----------
 
     @PostMapping("/reviews/{reference}/reply")
-    public void replyToReview(@PathVariable String token, @PathVariable String reference,
+    public void replyToReview(@PathVariable UUID propertyId, @PathVariable String reference,
                               @Valid @RequestBody com.weekend.app.review.ReviewService.ReplyForm form) {
-        reviewService.reply(host(token), reference, form.reply());
+        reviewService.reply(host(propertyId), reference, form.reply());
     }
 
     @PostMapping("/bookings/{reference}/accept")
-    public BookingView acceptRequest(@PathVariable String token, @PathVariable String reference) {
-        return bookings.accept(reference, host(token));
+    public BookingView acceptRequest(@PathVariable UUID propertyId, @PathVariable String reference) {
+        return bookings.accept(reference, host(propertyId));
     }
 
     @PostMapping("/bookings/{reference}/decline")
-    public BookingView declineRequest(@PathVariable String token, @PathVariable String reference,
+    public BookingView declineRequest(@PathVariable UUID propertyId, @PathVariable String reference,
                                       @Valid @RequestBody(required = false) CancelRequest req) {
-        return bookings.decline(reference, host(token), req == null ? null : req.reason());
+        return bookings.decline(reference, host(propertyId), req == null ? null : req.reason());
     }
 
     @PostMapping("/bookings/{reference}/deposit-claim")
-    public BookingView claimDeposit(@PathVariable String token, @PathVariable String reference,
+    public BookingView claimDeposit(@PathVariable UUID propertyId, @PathVariable String reference,
                                     @Valid @RequestBody com.weekend.app.booking.BookingService.DepositClaim claim) {
-        return bookings.claimDeposit(reference, host(token), claim);
+        return bookings.claimDeposit(reference, host(propertyId), claim);
     }
 
     @PostMapping("/bookings/{reference}/cancel")
-    public BookingView cancelBooking(@PathVariable String token, @PathVariable String reference,
+    public BookingView cancelBooking(@PathVariable UUID propertyId, @PathVariable String reference,
                                      @Valid @RequestBody(required = false) CancelRequest req) {
-        return bookings.cancelByHost(reference, host(token), req == null ? null : req.reason());
+        return bookings.cancelByHost(reference, host(propertyId), req == null ? null : req.reason());
     }
 
     @PostMapping("/blocks")
     @ResponseStatus(HttpStatus.CREATED)
-    public HostBlock block(@PathVariable String token, @Valid @RequestBody BlockRequest req) {
-        Property p = host(token);
+    public HostBlock block(@PathVariable UUID propertyId, @Valid @RequestBody BlockRequest req) {
+        Property p = host(propertyId);
         if (ChronoUnit.DAYS.between(req.fromDate(), req.toDate()) >= MAX_BLOCK_DAYS) {
             throw ApiException.badRequest("Block at most " + MAX_BLOCK_DAYS + " days at a time");
         }
@@ -309,8 +311,8 @@ public class HostController {
 
     @DeleteMapping("/blocks/{blockId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void unblock(@PathVariable String token, @PathVariable UUID blockId) {
-        if (availability.delete(blockId, host(token).id()) == 0) {
+    public void unblock(@PathVariable UUID propertyId, @PathVariable UUID blockId) {
+        if (availability.delete(blockId, host(propertyId).id()) == 0) {
             throw ApiException.notFound("Blocked dates");
         }
     }
@@ -318,9 +320,9 @@ public class HostController {
     /** "Did this enquiry become a booking?" A booking also blocks the dates so no one else asks for them. */
     @PostMapping("/leads/{leadId}/outcome")
     @Transactional
-    public OutcomeResult outcome(@PathVariable String token, @PathVariable UUID leadId,
+    public OutcomeResult outcome(@PathVariable UUID propertyId, @PathVariable UUID leadId,
                                  @Valid @RequestBody Outcome outcome) {
-        Property p = host(token);
+        Property p = host(propertyId);
         Lead lead = leads.findForProperty(leadId, p.id()).orElseThrow(() -> ApiException.notFound("Enquiry"));
         leads.updateStatus(lead.id(), outcome.status());
 
@@ -340,8 +342,8 @@ public class HostController {
         return new OutcomeResult(updated, blocked, alreadyBlocked);
     }
 
-    private Property host(String token) {
-        return properties.findByHostToken(token).orElseThrow(() -> ApiException.notFound("Host page"));
+    private Property host(UUID propertyId) {
+        return hostAccess.property(propertyId);
     }
 
     private static String blankToEmpty(String s) {

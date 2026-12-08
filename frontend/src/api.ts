@@ -63,7 +63,6 @@ export interface AdminProperty extends Omit<PublicProperty, 'hostFirstName' | 'v
   longitude?: number
   hostName: string
   hostPhone: string
-  hostToken: string
   status: PropertyStatus
   verifiedAt?: string
   createdAt: string
@@ -75,7 +74,7 @@ export interface AdminProperty extends Omit<PublicProperty, 'hostFirstName' | 'v
 
 export type PropertyForm = Omit<
   AdminProperty,
-  'id' | 'slug' | 'hostToken' | 'status' | 'verifiedAt' | 'createdAt' | 'plan' | 'planUntil' | 'boostedUntil' | 'demo'
+  'id' | 'slug' | 'status' | 'verifiedAt' | 'createdAt' | 'plan' | 'planUntil' | 'boostedUntil' | 'demo'
 >
 
 export interface Lead {
@@ -305,6 +304,8 @@ export interface Me {
   name?: string
   contacts: Allowance
   hosting: number
+  /** Set when this number is on the team. */
+  teamRole?: StaffRole
 }
 
 export interface GuestContact {
@@ -324,10 +325,10 @@ export interface GuestContact {
 }
 
 export interface Hosting {
+  id: string
   name: string
   area: string
   slug: string
-  hostToken: string
   status: PropertyStatus
 }
 
@@ -451,18 +452,18 @@ export class ApiError extends Error {
   }
 }
 
-// The logged-in guest's session token, kept by auth.tsx.
-let sessionToken: string | null = null
-export function setSessionToken(token: string | null) {
-  sessionToken = token
-}
+// The login is an httpOnly cookie sent by the browser. Changes also carry X-Requested-With, which the server
+// requires with the cookie so other websites can't act as the visitor.
+const BASE_HEADERS = { 'X-Requested-With': 'weekend' }
 
-async function request<T>(path: string, init: RequestInit = {}, auth?: string): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json' }
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = { ...BASE_HEADERS, Accept: 'application/json' }
   if (init.body) headers['Content-Type'] = 'application/json'
-  if (auth) headers['Authorization'] = `Basic ${auth}`
-  else if (sessionToken) headers['Authorization'] = `Bearer ${sessionToken}`
-  const res = await fetch(path, { ...init, headers: { ...headers, ...(init.headers as object) } })
+  const res = await fetch(path, {
+    ...init,
+    credentials: 'same-origin',
+    headers: { ...headers, ...(init.headers as object) },
+  })
   if (!res.ok) {
     let message = 'Something went wrong. Please try again.'
     let fields: Record<string, string> | undefined
@@ -485,11 +486,8 @@ async function request<T>(path: string, init: RequestInit = {}, auth?: string): 
 const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) })
 
 /** Downloads a file (PDF or CSV) that needs the login header, then saves it in the browser. */
-export async function download(path: string, fileName: string, auth?: string): Promise<void> {
-  const headers: Record<string, string> = {}
-  if (auth) headers['Authorization'] = `Basic ${auth}`
-  else if (sessionToken) headers['Authorization'] = `Bearer ${sessionToken}`
-  const res = await fetch(path, { headers })
+export async function download(path: string, fileName: string): Promise<void> {
+  const res = await fetch(path, { headers: BASE_HEADERS, credentials: 'same-origin' })
   if (!res.ok) {
     let message = 'Could not download the file.'
     try {
@@ -526,8 +524,8 @@ export interface UploadSignature {
   allowedFormats: string
   signature: string
 }
-export const signTeamUpload = (auth: string, propertyId?: string) =>
-  request<UploadSignature>('/api/admin/uploads/sign', post({ propertyId }), auth)
+export const signTeamUpload = (propertyId?: string) =>
+  request<UploadSignature>('/api/admin/uploads/sign', post({ propertyId }))
 export const signHostUpload = (token: string) =>
   request<UploadSignature>(`/api/host/${encodeURIComponent(token)}/uploads/sign`, post({}))
 export const saveHostPhotos = (token: string, photoUrls: string[]) =>
@@ -628,8 +626,9 @@ export const demoCompletePayment = (ref: string, success: boolean) =>
 export const sendLoginCode = (phone: string, captchaToken?: string) =>
   request<{ phone: string; demoCode?: string }>('/api/auth/code', post({ phone, captchaToken }))
 export const verifyLoginCode = (phone: string, code: string) =>
-  request<{ token: string; me: Me }>('/api/auth/verify', post({ phone, code }))
+  request<{ me: Me }>('/api/auth/verify', post({ phone, code }))
 export const logoutSession = () => request<void>('/api/auth/logout', { method: 'POST' })
+export const logoutAllSessions = () => request<void>('/api/auth/logout-all', { method: 'POST' })
 export const getMe = () => request<Me>('/api/me')
 export const renameMe = (name: string) => request<Me>('/api/me', { method: 'PUT', body: JSON.stringify({ name }) })
 export const getMyContacts = () => request<GuestContact[]>('/api/me/contacts')
@@ -640,7 +639,7 @@ export const buyPlannerPass = () => request<Checkout>('/api/me/planner-pass', { 
 
 // --- hosts (secret link) ---
 
-const hostPath = (token: string) => `/api/host/${encodeURIComponent(token)}`
+const hostPath = (propertyId: string) => `/api/host/${encodeURIComponent(propertyId)}`
 
 export const getHostView = (token: string) => request<HostView>(hostPath(token))
 
@@ -682,39 +681,67 @@ export const hostCancelBooking = (token: string, ref: string, reason: string) =>
 
 // --- team (login) ---
 
-export const adminCheck = (auth: string) => request<void>('/api/admin/me', {}, auth)
-export const adminList = (auth: string) => request<AdminProperty[]>('/api/admin/properties', {}, auth)
-export const adminCreate = (auth: string, form: PropertyForm) =>
-  request<AdminProperty>('/api/admin/properties', post(form), auth)
-export const adminUpdate = (auth: string, id: string, form: PropertyForm) =>
-  request<AdminProperty>(`/api/admin/properties/${id}`, { method: 'PUT', body: JSON.stringify(form) }, auth)
-export const adminSetStatus = (auth: string, id: string, status: PropertyStatus) =>
-  request<AdminProperty>(`/api/admin/properties/${id}/status`, post({ status }), auth)
-export const adminRotateLink = (auth: string, id: string) =>
-  request<AdminProperty>(`/api/admin/properties/${id}/rotate-host-link`, { method: 'POST' }, auth)
-export const adminSpecialPrices = (auth: string, id: string) =>
-  request<SpecialPrice[]>(`/api/admin/properties/${id}/special-prices`, {}, auth)
-export const adminSaveSpecialPrice = (auth: string, id: string, sp: SpecialPrice) =>
-  request<SpecialPrice[]>(`/api/admin/properties/${id}/special-prices`, { method: 'PUT', body: JSON.stringify(sp) }, auth)
-export const adminDeleteSpecialPrice = (auth: string, id: string, day: string) =>
-  request<SpecialPrice[]>(`/api/admin/properties/${id}/special-prices/${day}`, { method: 'DELETE' }, auth)
-export const adminLeads = (auth: string) => request<Lead[]>('/api/admin/leads', {}, auth)
-export const adminBookings = (auth: string) => request<Booking[]>('/api/admin/bookings', {}, auth)
-export const adminRefund = (auth: string, ref: string, reason: string) =>
-  request<Booking>(`/api/admin/bookings/${encodeURIComponent(ref)}/refund`, post({ reason }), auth)
-export const adminSettleDeposit = (auth: string, ref: string, keep: number) =>
-  request<Booking>(`/api/admin/bookings/${encodeURIComponent(ref)}/deposit`, post({ keep }), auth)
-export const adminReviews = (auth: string) => request<ReviewView[]>('/api/admin/reviews', {}, auth)
-export const adminHideReview = (auth: string, ref: string, hidden: boolean) =>
-  request<void>(`/api/admin/reviews/${encodeURIComponent(ref)}/hidden`, post({ hidden }), auth)
-export const adminPayoutPaid = (auth: string, ref: string) =>
-  request<Booking>(`/api/admin/bookings/${encodeURIComponent(ref)}/payout-paid`, { method: 'POST' }, auth)
-export const adminGuests = (auth: string) => request<GuestSummary[]>('/api/admin/guests', {}, auth)
-export const adminRevenue = (auth: string) => request<Revenue>('/api/admin/revenue', {}, auth)
-export const adminRefundDone = (auth: string, id: string) =>
-  request<void>(`/api/admin/refunds/${id}/done`, post({}), auth)
-export const adminApplications = (auth: string) => request<HostApplication[]>('/api/admin/applications', {}, auth)
-export const adminApplicationStatus = (auth: string, id: string, status: HostApplication['status']) =>
-  request<void>(`/api/admin/applications/${id}/status`, post({ status }), auth)
-export const adminSetPlan = (auth: string, id: string, plan: Plan) =>
-  request<AdminProperty>(`/api/admin/properties/${id}/plan`, post({ plan }), auth)
+export type StaffRole = 'OWNER' | 'MANAGER' | 'SUPPORT'
+export interface StaffMe {
+  phone: string
+  name: string
+  role: StaffRole
+}
+export interface StaffMember extends StaffMe {
+  active: boolean
+  createdAt?: string
+  createdBy?: string
+}
+export interface AuditEntry {
+  id: number
+  at: string
+  staffPhone: string
+  staffName: string
+  action: string
+  status: number
+  detail?: string
+  ip?: string
+}
+export const adminMe = () => request<StaffMe>('/api/admin/me')
+export const adminStaff = () => request<StaffMember[]>('/api/admin/staff')
+export const adminSaveStaff = (m: { phone: string; name: string; role: StaffRole; active: boolean }) =>
+  request<StaffMember>('/api/admin/staff', post(m))
+export const adminAudit = (q?: string, before?: number) => {
+  const p = new URLSearchParams()
+  if (q) p.set('q', q)
+  if (before) p.set('before', String(before))
+  return request<AuditEntry[]>(`/api/admin/audit?${p}`)
+}
+export const adminList = () => request<AdminProperty[]>('/api/admin/properties')
+export const adminCreate = (form: PropertyForm) =>
+  request<AdminProperty>('/api/admin/properties', post(form))
+export const adminUpdate = (id: string, form: PropertyForm) =>
+  request<AdminProperty>(`/api/admin/properties/${id}`, { method: 'PUT', body: JSON.stringify(form) })
+export const adminSetStatus = (id: string, status: PropertyStatus) =>
+  request<AdminProperty>(`/api/admin/properties/${id}/status`, post({ status }))
+export const adminSpecialPrices = (id: string) =>
+  request<SpecialPrice[]>(`/api/admin/properties/${id}/special-prices`)
+export const adminSaveSpecialPrice = (id: string, sp: SpecialPrice) =>
+  request<SpecialPrice[]>(`/api/admin/properties/${id}/special-prices`, { method: 'PUT', body: JSON.stringify(sp) })
+export const adminDeleteSpecialPrice = (id: string, day: string) =>
+  request<SpecialPrice[]>(`/api/admin/properties/${id}/special-prices/${day}`, { method: 'DELETE' })
+export const adminLeads = () => request<Lead[]>('/api/admin/leads')
+export const adminBookings = () => request<Booking[]>('/api/admin/bookings')
+export const adminRefund = (ref: string, reason: string) =>
+  request<Booking>(`/api/admin/bookings/${encodeURIComponent(ref)}/refund`, post({ reason }))
+export const adminSettleDeposit = (ref: string, keep: number) =>
+  request<Booking>(`/api/admin/bookings/${encodeURIComponent(ref)}/deposit`, post({ keep }))
+export const adminReviews = () => request<ReviewView[]>('/api/admin/reviews')
+export const adminHideReview = (ref: string, hidden: boolean) =>
+  request<void>(`/api/admin/reviews/${encodeURIComponent(ref)}/hidden`, post({ hidden }))
+export const adminPayoutPaid = (ref: string) =>
+  request<Booking>(`/api/admin/bookings/${encodeURIComponent(ref)}/payout-paid`, { method: 'POST' })
+export const adminGuests = () => request<GuestSummary[]>('/api/admin/guests')
+export const adminRevenue = () => request<Revenue>('/api/admin/revenue')
+export const adminRefundDone = (id: string) =>
+  request<void>(`/api/admin/refunds/${id}/done`, post({}))
+export const adminApplications = () => request<HostApplication[]>('/api/admin/applications')
+export const adminApplicationStatus = (id: string, status: HostApplication['status']) =>
+  request<void>(`/api/admin/applications/${id}/status`, post({ status }))
+export const adminSetPlan = (id: string, plan: Plan) =>
+  request<AdminProperty>(`/api/admin/properties/${id}/plan`, post({ plan }))
