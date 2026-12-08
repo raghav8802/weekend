@@ -13,6 +13,8 @@ import {
   hostClaimDeposit,
   hostDeclineBooking,
   hostReplyReview,
+  download,
+  getHostInvoices,
   hostDeleteSpecialPrice,
   hostSaveSpecialPrice,
   hostSpecialPrices,
@@ -27,6 +29,7 @@ import {
   type ReviewView,
 } from '../api'
 import { Stars } from '../components/Stars'
+import { InvoiceList, monthLabel, recentMonths } from '../components/Invoices'
 import { Icon } from '../components/Icon'
 import { SpecialPrices } from '../components/SpecialPrices'
 import { useSite } from '../site'
@@ -351,6 +354,17 @@ export function HostPage() {
               ))}
             </div>
           </section>
+          <section className="panel">
+            <h2>Statements and invoices</h2>
+            <p className="muted small">A monthly statement lists your stays, payouts and our charges. Download it for your accounts.</p>
+            <Statements token={token} onError={setNotice} />
+            <h3>Our invoices to you</h3>
+            <InvoiceList
+              load={() => getHostInvoices(token)}
+              pdfPath={(id) => `/api/host/${encodeURIComponent(token)}/invoices/${id}.pdf`}
+              empty="No invoices yet. You get one for each plan or boost you buy."
+            />
+          </section>
           {view.billing.length > 0 && (
             <section className="panel">
               <h2>Payments to us</h2>
@@ -606,5 +620,26 @@ function HostReview({ r, token, onDone }: { r: ReviewView; token: string; onDone
         <button type="button" className="link-btn" onClick={() => setOpen(true)}>Reply</button>
       )}
     </li>
+  )
+}
+
+function Statements({ token, onError }: { token: string; onError: (m: string) => void }) {
+  const months = recentMonths()
+  const [month, setMonth] = useState(months[0])
+  return (
+    <div className="row">
+      <select value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Month">
+        {months.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
+      </select>
+      <button
+        type="button"
+        className="btn btn-outline btn-sm"
+        onClick={() =>
+          download(`/api/host/${encodeURIComponent(token)}/statement.pdf?month=${month}`, `statement-${month}.pdf`).catch((e: Error) => onError(e.message))
+        }
+      >
+        <Icon name="download" size={16} /> Download statement
+      </button>
+    </div>
   )
 }

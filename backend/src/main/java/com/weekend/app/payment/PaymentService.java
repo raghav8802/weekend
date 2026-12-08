@@ -26,10 +26,12 @@ public class PaymentService {
     private final PaymentRepository payments;
     private final AppProperties props;
     private final RazorpayClient razorpay;
+    private final com.weekend.app.invoice.InvoiceService invoices;
     private final Map<Purpose, PaymentHandler> handlers = new EnumMap<>(Purpose.class);
 
     public PaymentService(PaymentRepository payments, AppProperties props, List<PaymentHandler> handlers,
-                          RazorpayClient razorpay) {
+                          RazorpayClient razorpay, com.weekend.app.invoice.InvoiceService invoices) {
+        this.invoices = invoices;
         this.payments = payments;
         this.props = props;
         this.razorpay = razorpay;
@@ -142,6 +144,8 @@ public class PaymentService {
         if (success) {
             payments.markPaid(p.id());
             handler.onPaid(p);
+            // A tax invoice for our charges, unless the handler refunded the payment straight away.
+            payments.findByReference(reference).filter(x -> x.status() == Status.PAID).ifPresent(invoices::issue);
         } else {
             payments.markFailed(p.id());
             handler.onFailed(p);

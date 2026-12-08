@@ -48,7 +48,7 @@ abstract class IntegrationTestBase {
         jdbc.sql("""
                 TRUNCATE availability_blocks, leads, properties, guests, sessions, otp_codes, payments, bookings,
                     booking_addons, addons, host_applications, special_prices,
-                    notifications, refunds, reviews CASCADE
+                    notifications, refunds, reviews, invoices, invoice_counters CASCADE
                 """).update();
         rateLimiter.reset();
     }

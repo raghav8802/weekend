@@ -6,12 +6,14 @@ import {
   getMyBookings,
   getMyContacts,
   getMyHosting,
+  getMyInvoices,
   renameMe,
   type Booking,
   type GuestContact,
   type Hosting,
 } from '../api'
 import { Icon } from '../components/Icon'
+import { InvoiceList } from '../components/Invoices'
 import { Scenery } from '../components/Photos'
 import { useSite } from '../site'
 import { inr, prettyDate, prettyDateTime, slotLabel } from '../format'
@@ -163,6 +165,11 @@ export function AccountPage() {
       {tab === 'profile' && (
         <section className="panel profile">
           <ProfileForm name={me.name ?? ''} onSaved={refreshMe} />
+          <div>
+            <h2>Tax invoices</h2>
+            <p className="muted small">For our fees: booking protection, contact packs and planner passes. Each booking’s receipt is on its booking page.</p>
+            <InvoiceList load={getMyInvoices} pdfPath={(id) => `/api/me/invoices/${id}.pdf`} />
+          </div>
           <button type="button" className="btn btn-outline" onClick={async () => { await logout(); navigate('/') }}>
             <Icon name="logout" size={16} /> Log out
           </button>

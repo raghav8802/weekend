@@ -484,6 +484,44 @@ async function request<T>(path: string, init: RequestInit = {}, auth?: string): 
 
 const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) })
 
+/** Downloads a file (PDF or CSV) that needs the login header, then saves it in the browser. */
+export async function download(path: string, fileName: string, auth?: string): Promise<void> {
+  const headers: Record<string, string> = {}
+  if (auth) headers['Authorization'] = `Basic ${auth}`
+  else if (sessionToken) headers['Authorization'] = `Bearer ${sessionToken}`
+  const res = await fetch(path, { headers })
+  if (!res.ok) {
+    let message = 'Could not download the file.'
+    try {
+      message = (await res.json()).error ?? message
+    } catch {
+      // keep the generic message
+    }
+    throw new ApiError(res.status, message)
+  }
+  const url = URL.createObjectURL(await res.blob())
+  const a = document.createElement('a')
+  a.href = url
+  a.download = fileName
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
+export interface InvoiceSummary {
+  id: string
+  number: string
+  description: string
+  taxable: number
+  gst: number
+  total: number
+  issuedAt: string
+}
+export const getMyInvoices = () => request<InvoiceSummary[]>('/api/me/invoices')
+export const getHostInvoices = (token: string) =>
+  request<InvoiceSummary[]>(`/api/host/${encodeURIComponent(token)}/invoices`)
+
 // --- guests ---
 
 export interface SearchParams {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { ApiError, cancelBooking, getBooking, retryBookingPayment, writeReview, type Booking } from '../api'
+import { ApiError, cancelBooking, download, getBooking, retryBookingPayment, writeReview, type Booking } from '../api'
 import { Stars } from '../components/Stars'
 import { Icon } from '../components/Icon'
 import { Scenery } from '../components/Photos'
@@ -272,6 +272,19 @@ export function BookingPage() {
             {b.refundAmount > 0 && <div className="refund"><dt>Refunded</dt><dd>−{inr(b.refundAmount)}</dd></div>}
           </dl>
           <p className="muted small">Booked {prettyDateTime(b.createdAt)}</p>
+          {b.amountPaid > 0 && (
+            <button
+              type="button"
+              className="btn btn-outline btn-sm btn-block"
+              onClick={() =>
+                download(`/api/bookings/${encodeURIComponent(b.reference)}/receipt.pdf`, `receipt-${b.reference}.pdf`).catch((e: Error) =>
+                  setNotice(e.message),
+                )
+              }
+            >
+              <Icon name="download" size={16} /> Receipt and GST invoice (PDF)
+            </button>
+          )}
         </aside>
       </div>
     </div>

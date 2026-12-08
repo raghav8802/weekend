@@ -13,6 +13,7 @@ import {
   adminLeads,
   adminList,
   adminPayoutPaid,
+  download,
   adminReviews,
   adminHideReview,
   adminSettleDeposit,
@@ -37,6 +38,7 @@ import {
 import { Icon } from '../components/Icon'
 import { SpecialPrices } from '../components/SpecialPrices'
 import { StatusBadge } from './HostPage'
+import { monthLabel, recentMonths } from '../components/Invoices'
 import { inr, prettyDate, prettyDateTime, slotLabel, todayInIndia } from '../format'
 
 const AUTH_KEY = 'weekend-admin-auth'
@@ -346,6 +348,15 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
                           Refund in full
                         </button>
                       )}
+                      {b.amountPaid > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          onClick={() => download(`/api/admin/bookings/${encodeURIComponent(b.reference)}/receipt.pdf`, `receipt-${b.reference}.pdf`, auth).catch(handle)}
+                        >
+                          Receipt
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -517,7 +528,35 @@ function RevenueView({ r, auth, onChange }: { r: Revenue; auth: string; onChange
           {inr(r.payoutsPending)}. Refunds so far: {inr(r.refunds)}. {r.boosted} farmhouse{r.boosted === 1 ? ' is' : 's are'} boosted now.
         </p>
       </section>
+      <GstRegister auth={auth} />
     </>
+  )
+}
+
+function GstRegister({ auth }: { auth: string }) {
+  const months = recentMonths()
+  const [month, setMonth] = useState(months[0])
+  const [error, setError] = useState<string | null>(null)
+  return (
+    <section className="panel">
+      <h2>GST invoices</h2>
+      <p className="muted small">
+        Every fee, pack, pass, plan and boost gets a numbered tax invoice. Download a month’s invoices as a spreadsheet for your GST return (GSTR-1).
+      </p>
+      <div className="row">
+        <select value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Month">
+          {months.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
+        </select>
+        <button
+          type="button"
+          className="btn btn-outline btn-sm"
+          onClick={() => download(`/api/admin/invoices.csv?month=${month}`, `invoices-${month}.csv`, auth).catch((e: Error) => setError(e.message))}
+        >
+          <Icon name="download" size={16} /> Download CSV
+        </button>
+      </div>
+      {error && <p className="alert alert-error">{error}</p>}
+    </section>
   )
 }
 

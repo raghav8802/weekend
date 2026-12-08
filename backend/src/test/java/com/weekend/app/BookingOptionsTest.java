@@ -216,6 +216,53 @@ class BookingOptionsTest extends IntegrationTestBase {
         mvc.perform(get("/api/properties/" + slug + "/reviews")).andExpect(jsonPath("$.length()").value(0));
     }
 
+    @Test
+    void paymentsGetNumberedInvoicesAndPdfs() throws Exception {
+        JsonNode p = goLive(createProperty("Green Valley", "Chhattarpur", 40));
+        String slug = p.get("slug").asText();
+        String token = login("9876520007");
+        JsonNode a = book(token, slug, dayUse(weekday(10)), null);
+        String ref = a.get("reference").asText();
+        demoPay(a.get("paymentReference").asText(), true);
+        // Someone paying for dates already taken is refunded at once and gets no invoice.
+        JsonNode clash = book(login("9876520008"), slug, dayUse(weekday(11)), null);
+        JsonNode first = book(token, slug, dayUse(weekday(11)), null);
+        demoPay(first.get("paymentReference").asText(), true);
+        demoPay(clash.get("paymentReference").asText(), true).andExpect(jsonPath("$.status").value("REFUNDED"));
+
+        java.util.List<String> numbers = jdbc.sql("SELECT number FROM invoices ORDER BY number").query(String.class).list();
+        assertThat(numbers).hasSize(2);
+        assertThat(numbers.get(0)).matches("WKD/\\d{2}-\\d{2}/000001");
+        assertThat(numbers.get(1)).endsWith("/000002");
+        // The invoice covers only our fee (750 + 135 GST), not the host's rent.
+        assertThat(jdbc.sql("SELECT taxable || '+' || gst FROM invoices WHERE number = :n").param("n", numbers.get(0))
+                .query(String.class).single()).isEqualTo("750+135");
+
+        byte[] receipt = mvc.perform(get("/api/bookings/" + ref + "/receipt.pdf").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .contentType(MediaType.APPLICATION_PDF))
+                .andReturn().getResponse().getContentAsByteArray();
+        assertThat(new String(receipt, 0, 5)).isEqualTo("%PDF-");
+        mvc.perform(get("/api/bookings/" + ref + "/receipt.pdf").header("Authorization", "Bearer " + login("9876520009")))
+                .andExpect(status().isNotFound());
+
+        JsonNode mine = json.readTree(mvc.perform(get("/api/me/invoices").header("Authorization", "Bearer " + token))
+                .andReturn().getResponse().getContentAsString());
+        assertThat(mine.size()).isEqualTo(2);
+        mvc.perform(get("/api/me/invoices/" + mine.get(0).get("id").asText() + ".pdf")
+                .header("Authorization", "Bearer " + token)).andExpect(status().isOk());
+
+        String month = java.time.YearMonth.from(today).toString();
+        String csv = mvc.perform(admin(get("/api/admin/invoices.csv").param("month", month)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(csv).contains(numbers.get(0)).contains("998599").contains(",750,135,885");
+        mvc.perform(get("/api/host/" + p.get("hostToken").asText() + "/statement.pdf").param("month", month))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/host/" + p.get("hostToken").asText() + "/statement.pdf").param("month", "2999-01"))
+                .andExpect(status().isBadRequest());
+    }
+
     private Map<String, Object> dayUse(LocalDate d) {
         return Map.of("slotType", "DAY_USE", "startDate", d.toString(), "guests", 10);
     }
