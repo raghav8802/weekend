@@ -1,64 +1,71 @@
 package com.weekend.app.lead;
 
 import com.weekend.app.config.AppProperties;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayDeque;
-import java.util.Deque;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import org.springframework.beans.factory.annotation.Autowired;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 /**
- * Limits contact requests per IP address per hour, so nobody can collect every host's number.
- * In memory: fine for one server in the pilot; move to Redis or the database when running several.
+ * Counts requests per key (an IP address, a phone number) in fixed time windows, stored in the database
+ * so the limits hold across restarts and across several servers.
  */
 @Component
 public class LeadRateLimiter {
 
-    private static final Duration WINDOW = Duration.ofHours(1);
+    private static final Duration HOUR = Duration.ofHours(1);
 
-    private final int maxPerWindow;
-    private final Clock clock;
-    private final Map<String, Deque<Instant>> hits = new ConcurrentHashMap<>();
+    private final JdbcClient jdbc;
+    private final int leadsPerHour;
 
-    @Autowired
-    public LeadRateLimiter(AppProperties props) {
-        this(props.leads().maxPerHourPerIp(), Clock.systemUTC());
+    public LeadRateLimiter(JdbcClient jdbc, AppProperties props) {
+        this.jdbc = jdbc;
+        this.leadsPerHour = props.leads().maxPerHourPerIp();
     }
 
-    LeadRateLimiter(int maxPerWindow, Clock clock) {
-        this.maxPerWindow = maxPerWindow;
-        this.clock = clock;
-    }
-
-    /** Records a hit and returns false when the caller is over the limit. */
+    /** Enquiries: the configured number per IP address per hour. */
     public boolean tryAcquire(String key) {
-        Instant now = clock.instant();
-        Instant cutoff = now.minus(WINDOW);
-        Deque<Instant> deque = hits.computeIfAbsent(key, k -> new ArrayDeque<>());
-        synchronized (deque) {
-            while (!deque.isEmpty() && deque.peekFirst().isBefore(cutoff)) {
-                deque.pollFirst();
-            }
-            if (deque.size() >= maxPerWindow) {
-                return false;
-            }
-            deque.addLast(now);
-        }
-        if (hits.size() > 50_000) {
-            hits.entrySet().removeIf(e -> {
-                synchronized (e.getValue()) {
-                    return e.getValue().isEmpty() || e.getValue().peekLast().isBefore(cutoff);
-                }
-            });
-        }
-        return true;
+        return tryAcquire(key, leadsPerHour, HOUR);
+    }
+
+    /** Records a hit and returns false when the key is over max hits in the current window. */
+    public boolean tryAcquire(String key, int max, Duration window) {
+        return hit(key, window) <= max;
+    }
+
+    /** Records a hit and returns how many there have been in the current window. */
+    public int hit(String key, Duration window) {
+        return jdbc.sql("""
+                INSERT INTO rate_hits (key, window_start, hits) VALUES (:key, :start, 1)
+                ON CONFLICT (key, window_start) DO UPDATE SET hits = rate_hits.hits + 1
+                RETURNING hits
+                """)
+                .param("key", key.length() > 120 ? key.substring(0, 120) : key)
+                .param("start", windowStart(window))
+                .query(Integer.class).single();
+    }
+
+    /** Hits so far in the current window, without adding one. */
+    public int count(String key, Duration window) {
+        return jdbc.sql("SELECT coalesce(max(hits), 0) FROM rate_hits WHERE key = :key AND window_start = :start")
+                .param("key", key).param("start", windowStart(window))
+                .query(Integer.class).single();
+    }
+
+    /** Removes windows older than two days. Run by the housekeeping job. */
+    public int purgeOld() {
+        return jdbc.sql("DELETE FROM rate_hits WHERE window_start < now() - INTERVAL '2 days'").update();
     }
 
     public void reset() {
-        hits.clear();
+        jdbc.sql("DELETE FROM rate_hits").update();
+    }
+
+    private static OffsetDateTime windowStart(Duration window) {
+        long size = window.toSeconds();
+        long now = Instant.now().getEpochSecond();
+        return OffsetDateTime.ofInstant(Instant.ofEpochSecond(now - now % size), ZoneOffset.UTC);
     }
 }

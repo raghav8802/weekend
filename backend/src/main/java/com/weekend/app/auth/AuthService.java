@@ -4,6 +4,8 @@ import com.weekend.app.common.ApiException;
 import com.weekend.app.common.Phones;
 import com.weekend.app.common.Tokens;
 import com.weekend.app.config.AppProperties;
+import com.weekend.app.lead.LeadRateLimiter;
+import com.weekend.app.notify.Msg91Client;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -27,15 +29,27 @@ public class AuthService {
     private static final Duration RESEND_WAIT = Duration.ofSeconds(30);
     private static final Duration SESSION_LIFETIME = Duration.ofDays(60);
     private static final int MAX_ATTEMPTS = 5;
+    private static final int CODES_PER_PHONE_PER_DAY = 6;
+    private static final int CODES_PER_IP_BEFORE_CHECK = 3;
+    private static final int CODES_PER_IP_PER_HOUR = 15;
+    private static final int VERIFIES_PER_IP_PER_HOUR = 40;
+    private static final int ALERT_CODES_PER_HOUR = 300;
 
     private final JdbcClient jdbc;
     private final GuestRepository guests;
     private final AppProperties props;
+    private final LeadRateLimiter limiter;
+    private final BotCheck botCheck;
+    private final Msg91Client sms;
 
-    public AuthService(JdbcClient jdbc, GuestRepository guests, AppProperties props) {
+    public AuthService(JdbcClient jdbc, GuestRepository guests, AppProperties props, LeadRateLimiter limiter,
+                       BotCheck botCheck, Msg91Client sms) {
         this.jdbc = jdbc;
         this.guests = guests;
         this.props = props;
+        this.limiter = limiter;
+        this.botCheck = botCheck;
+        this.sms = sms;
     }
 
     public record CodeSent(String phone, String demoCode) {
@@ -45,12 +59,30 @@ public class AuthService {
     }
 
     @Transactional
-    public CodeSent sendCode(String rawPhone) {
+    public CodeSent sendCode(String rawPhone, String ip, String captchaToken) {
         String phone = phone(rawPhone);
+        // Stop "SMS pumping": scripts asking for codes to many numbers, which costs us money per SMS.
+        int fromIp = limiter.hit("otp-ip:" + ip, Duration.ofHours(1));
+        if (fromIp > CODES_PER_IP_PER_HOUR) {
+            throw new ApiException(HttpStatus.TOO_MANY_REQUESTS,
+                    "Too many login attempts from your network. Try again in an hour.");
+        }
+        if (fromIp > CODES_PER_IP_BEFORE_CHECK && botCheck.enabled() && !botCheck.passes(captchaToken, ip)) {
+            throw new ApiException(HttpStatus.PRECONDITION_REQUIRED, "Please confirm you're not a robot",
+                    "CAPTCHA_REQUIRED");
+        }
         Optional<OffsetDateTime> last = jdbc.sql("SELECT created_at FROM otp_codes WHERE phone = :phone")
                 .param("phone", phone).query(OffsetDateTime.class).optional();
         if (last.isPresent() && last.get().isAfter(OffsetDateTime.now().minus(RESEND_WAIT))) {
             throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Please wait 30 seconds before asking for a new code");
+        }
+        if (limiter.hit("otp-phone:" + phone, Duration.ofDays(1)) > CODES_PER_PHONE_PER_DAY) {
+            throw new ApiException(HttpStatus.TOO_MANY_REQUESTS,
+                    "Too many codes for this number today. Try again tomorrow or contact support.");
+        }
+        int lastHour = limiter.hit("otp-all", Duration.ofHours(1));
+        if (lastHour == ALERT_CODES_PER_HOUR) {
+            log.error("Unusual number of login codes: {} in the last hour. Check for SMS abuse.", lastHour);
         }
         String code = Tokens.otp();
         jdbc.sql("""
@@ -66,14 +98,26 @@ public class AuthService {
         if (props.demo().otpOnScreen()) {
             return new CodeSent(phone, code);
         }
-        // An SMS provider (MSG91, Twilio...) plugs in here.
-        log.warn("No SMS provider configured: login code for {} was not sent", phone.substring(0, 6) + "******");
+        if (!sms.enabled()) {
+            log.error("No SMS provider configured: login code for {} was not sent", Phones.mask(phone));
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Login codes can't be sent right now. Please try again in a few minutes.");
+        }
+        try {
+            sms.sendOtp(phone, code);
+        } catch (RuntimeException e) {
+            log.error("MSG91 could not send a login code to {}: {}", Phones.mask(phone), e.getMessage());
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "We couldn't send the SMS. Please try again.");
+        }
         return new CodeSent(phone, null);
     }
 
     @Transactional(noRollbackFor = ApiException.class)
-    public Session verify(String rawPhone, String code) {
+    public Session verify(String rawPhone, String code, String ip) {
         String phone = phone(rawPhone);
+        if (!limiter.tryAcquire("verify-ip:" + ip, VERIFIES_PER_IP_PER_HOUR, Duration.ofHours(1))) {
+            throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Too many attempts. Try again in an hour.");
+        }
         var row = jdbc.sql("SELECT code_hash, attempts, expires_at FROM otp_codes WHERE phone = :phone FOR UPDATE")
                 .param("phone", phone)
                 .query((rs, i) -> new Object[]{rs.getString(1), rs.getInt(2), rs.getObject(3, OffsetDateTime.class)})

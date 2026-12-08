@@ -26,14 +26,27 @@ public class SiteController {
     private final AppProperties props;
     private final JdbcClient jdbc;
     private final LeadRateLimiter limiter;
+    private final com.weekend.app.config.Integrations integrations;
 
-    public SiteController(AppProperties props, JdbcClient jdbc, LeadRateLimiter limiter) {
+    public SiteController(AppProperties props, JdbcClient jdbc, LeadRateLimiter limiter,
+                          com.weekend.app.config.Integrations integrations) {
         this.props = props;
         this.jdbc = jdbc;
         this.limiter = limiter;
+        this.integrations = integrations;
     }
 
-    public record SiteConfig(String brandName, AppProperties.Pricing pricing, AppProperties.Demo demo) {
+    /** Public keys and business details only. Never put a secret here. */
+    public record PublicServices(String turnstileSiteKey, String razorpayKeyId, boolean photoUpload,
+                                 String gaMeasurementId, String sentryDsn, String environment) {
+    }
+
+    public record Business(String companyName, String companyAddress, String supportPhone, String supportEmail,
+                           String grievanceOfficer, String gstin, String siteUrl) {
+    }
+
+    public record SiteConfig(String brandName, AppProperties.Pricing pricing, AppProperties.Demo demo,
+                             PublicServices services, Business business) {
     }
 
     public record HostApplicationForm(@NotBlank @Size(max = 120) String name, @NotBlank String phone,
@@ -44,7 +57,19 @@ public class SiteController {
 
     @GetMapping("/api/config")
     public SiteConfig config() {
-        return new SiteConfig(props.brandName(), props.pricing(), props.demo());
+        var i = integrations;
+        var services = new PublicServices(
+                i.turnstile().enabled() ? i.turnstile().siteKey() : null,
+                i.razorpay().enabled() && !props.demo().payments() ? i.razorpay().keyId() : null,
+                i.cloudinary().enabled(),
+                blankToNull(i.analytics().gaMeasurementId()),
+                blankToNull(i.sentry().dsn()),
+                i.sentry().environment());
+        var s = i.site();
+        var business = new Business(blankToNull(s.companyName()), blankToNull(s.companyAddress()),
+                blankToNull(s.supportPhone()), blankToNull(s.supportEmail()), blankToNull(s.grievanceOfficer()),
+                blankToNull(s.gstin()), s.url());
+        return new SiteConfig(props.brandName(), props.pricing(), props.demo(), services, business);
     }
 
     @PostMapping("/api/host-applications")
@@ -63,5 +88,9 @@ public class SiteController {
                 .param("farm", form.farmhouseName().trim()).param("area", form.area().trim())
                 .param("guests", form.maxGuests()).param("message", form.message())
                 .update();
+    }
+
+    private static String blankToNull(String s) {
+        return s == null || s.isBlank() ? null : s.trim();
     }
 }

@@ -305,6 +305,24 @@ export interface SiteConfig {
   brandName: string
   pricing: Pricing
   demo: { seed: boolean; otpOnScreen: boolean; payments: boolean }
+  services: {
+    turnstileSiteKey?: string
+    /** Set when real Razorpay payments are on. */
+    razorpayKeyId?: string
+    photoUpload: boolean
+    gaMeasurementId?: string
+    sentryDsn?: string
+    environment: string
+  }
+  business: {
+    companyName?: string
+    companyAddress?: string
+    supportPhone?: string
+    supportEmail?: string
+    grievanceOfficer?: string
+    gstin?: string
+    siteUrl: string
+  }
 }
 
 export interface GuestSummary {
@@ -365,11 +383,14 @@ export interface HostApplication {
 export class ApiError extends Error {
   status: number
   fields?: Record<string, string>
+  /** Machine-readable reason, e.g. CAPTCHA_REQUIRED. */
+  code?: string
 
-  constructor(status: number, message: string, fields?: Record<string, string>) {
+  constructor(status: number, message: string, fields?: Record<string, string>, code?: string) {
     super(message)
     this.status = status
     this.fields = fields
+    this.code = code
   }
 }
 
@@ -388,14 +409,16 @@ async function request<T>(path: string, init: RequestInit = {}, auth?: string): 
   if (!res.ok) {
     let message = 'Something went wrong. Please try again.'
     let fields: Record<string, string> | undefined
+    let code: string | undefined
     try {
       const body = await res.json()
       message = body.error ?? message
       fields = body.fields
+      code = body.code
     } catch {
       // Not JSON: keep the generic message.
     }
-    throw new ApiError(res.status, message, fields)
+    throw new ApiError(res.status, message, fields, code)
   }
   if (res.status === 204) return undefined as T
   const text = await res.text()
@@ -462,7 +485,8 @@ export const demoCompletePayment = (ref: string, success: boolean) =>
 
 // --- guest account ---
 
-export const sendLoginCode = (phone: string) => request<{ phone: string; demoCode?: string }>('/api/auth/code', post({ phone }))
+export const sendLoginCode = (phone: string, captchaToken?: string) =>
+  request<{ phone: string; demoCode?: string }>('/api/auth/code', post({ phone, captchaToken }))
 export const verifyLoginCode = (phone: string, code: string) =>
   request<{ token: string; me: Me }>('/api/auth/verify', post({ phone, code }))
 export const logoutSession = () => request<void>('/api/auth/logout', { method: 'POST' })

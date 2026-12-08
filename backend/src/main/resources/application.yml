@@ -48,3 +48,41 @@ app:
     seed: ${DEMO_DATA:true}
     otp-on-screen: ${DEMO_OTP:true}
     payments: ${DEMO_PAYMENTS:true}
+
+# Outside services. Each stays off until its keys are set (see README, "Going live").
+integrations:
+  site:
+    url: ${SITE_URL:http://localhost:5173}
+    company-name: ${COMPANY_NAME:}
+    company-address: ${COMPANY_ADDRESS:}
+    support-phone: ${SUPPORT_PHONE:}
+    support-email: ${SUPPORT_EMAIL:}
+    grievance-officer: ${GRIEVANCE_OFFICER:}
+    # Comma-separated mobiles that get team alerts (new booking, failed payment, refund).
+    team-alert-phones: ${TEAM_ALERT_PHONES:}
+    gstin: ${GSTIN:}
+  turnstile:
+    site-key: ${TURNSTILE_SITE_KEY:}
+    secret: ${TURNSTILE_SECRET:}
+  msg91:
+    auth-key: ${MSG91_AUTH_KEY:}
+    otp-template-id: ${MSG91_OTP_TEMPLATE_ID:}
+    sms-sender: ${MSG91_SMS_SENDER:}
+    whatsapp-number: ${MSG91_WHATSAPP_NUMBER:}
+    whatsapp-namespace: ${MSG91_WHATSAPP_NAMESPACE:}
+    base-url: ${MSG91_BASE_URL:https://control.msg91.com}
+  razorpay:
+    key-id: ${RAZORPAY_KEY_ID:}
+    key-secret: ${RAZORPAY_KEY_SECRET:}
+    webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+    base-url: ${RAZORPAY_BASE_URL:https://api.razorpay.com}
+  cloudinary:
+    cloud-name: ${CLOUDINARY_CLOUD_NAME:}
+    api-key: ${CLOUDINARY_API_KEY:}
+    api-secret: ${CLOUDINARY_API_SECRET:}
+    folder: ${CLOUDINARY_FOLDER:weekend}
+  analytics:
+    ga-measurement-id: ${GA_MEASUREMENT_ID:}
+  sentry:
+    dsn: ${SENTRY_DSN:}
+    environment: ${SENTRY_ENVIRONMENT:local}

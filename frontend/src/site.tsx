@@ -14,6 +14,7 @@ import {
   type SiteConfig,
 } from './api'
 import { Modal } from './components/Modal'
+import { Turnstile } from './components/Turnstile'
 import { Icon } from './components/Icon'
 import { inr } from './format'
 
@@ -173,20 +174,41 @@ function LoginDialog({
   const [demoCode, setDemoCode] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [needCheck, setNeedCheck] = useState(false)
+  const [resendIn, setResendIn] = useState(0)
+  const { config } = useSite()
+  const siteKey = config?.services.turnstileSiteKey
 
-  async function send(e: React.FormEvent) {
-    e.preventDefault()
+  useEffect(() => {
+    if (resendIn <= 0) return
+    const t = window.setTimeout(() => setResendIn(resendIn - 1), 1000)
+    return () => window.clearTimeout(t)
+  }, [resendIn])
+
+  async function requestCode(captchaToken?: string) {
     setError(null)
     setBusy(true)
     try {
-      const res = await sendLoginCode(phone)
+      const res = await sendLoginCode(phone, captchaToken)
       setDemoCode(res.demoCode ?? null)
+      setNeedCheck(false)
       setStep('code')
+      setResendIn(30)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not send the code')
+      if (err instanceof ApiError && err.code === 'CAPTCHA_REQUIRED' && siteKey) {
+        setNeedCheck(true)
+        setStep('phone')
+      } else {
+        setError(err instanceof Error ? err.message : 'Could not send the code')
+      }
     } finally {
       setBusy(false)
     }
+  }
+
+  function send(e: React.FormEvent) {
+    e.preventDefault()
+    requestCode()
   }
 
   async function verify(e: React.FormEvent) {
@@ -224,6 +246,12 @@ function LoginDialog({
             </div>
           </label>
           <p className="muted small">We’ll send a 6-digit code by SMS. Your number is never shown to hosts.</p>
+          {needCheck && siteKey && (
+            <>
+              <p className="muted small">Quick check that you’re not a robot:</p>
+              <Turnstile siteKey={siteKey} onToken={(t) => requestCode(t)} />
+            </>
+          )}
           {error && <p className="alert alert-error">{error}</p>}
           <button type="submit" className="btn btn-brand btn-block btn-lg" disabled={busy}>
             {busy ? 'Sending…' : 'Continue'}
@@ -258,6 +286,16 @@ function LoginDialog({
           <button type="submit" className="btn btn-brand btn-block btn-lg" disabled={busy || code.length !== 6}>
             {busy ? 'Checking…' : 'Log in'}
           </button>
+          <p className="muted small center">
+            Didn’t get it?{' '}
+            {resendIn > 0 ? (
+              <>Resend in {resendIn}s</>
+            ) : (
+              <button type="button" className="link-btn" disabled={busy} onClick={() => requestCode()}>
+                Send a new code
+              </button>
+            )}
+          </p>
         </form>
       )}
     </Modal>

@@ -55,7 +55,7 @@ public class AccountController {
         this.properties = properties;
     }
 
-    public record PhoneRequest(@NotBlank String phone) {
+    public record PhoneRequest(@NotBlank String phone, String captchaToken) {
     }
 
     public record VerifyRequest(@NotBlank String phone, @NotBlank String code) {
@@ -78,13 +78,13 @@ public class AccountController {
     }
 
     @PostMapping("/api/auth/code")
-    public CodeSent sendCode(@Valid @RequestBody PhoneRequest req) {
-        return auth.sendCode(req.phone());
+    public CodeSent sendCode(@Valid @RequestBody PhoneRequest req, HttpServletRequest http) {
+        return auth.sendCode(req.phone(), http.getRemoteAddr(), req.captchaToken());
     }
 
     @PostMapping("/api/auth/verify")
-    public LoggedIn verify(@Valid @RequestBody VerifyRequest req) {
-        var session = auth.verify(req.phone(), req.code());
+    public LoggedIn verify(@Valid @RequestBody VerifyRequest req, HttpServletRequest http) {
+        var session = auth.verify(req.phone(), req.code(), http.getRemoteAddr());
         return new LoggedIn(session.token(), me(session.guest()));
     }
 

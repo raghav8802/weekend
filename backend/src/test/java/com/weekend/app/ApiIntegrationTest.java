@@ -531,6 +531,30 @@ class ApiIntegrationTest {
     }
 
     @Test
+    void loginCodesAreLimitedPerNetworkAndPerNumber() throws Exception {
+        // One network address can ask for 15 codes an hour, whatever numbers it uses.
+        for (int i = 0; i < 15; i++) {
+            mvc.perform(post("/api/auth/code").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"phone\":\"98765100" + String.format("%02d", i) + "\"}")
+                            .with(r -> { r.setRemoteAddr("10.0.0.7"); return r; }))
+                    .andExpect(status().isOk());
+        }
+        mvc.perform(post("/api/auth/code").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"9876510099\"}")
+                        .with(r -> { r.setRemoteAddr("10.0.0.7"); return r; }))
+                .andExpect(status().isTooManyRequests());
+        // Other networks are not affected.
+        mvc.perform(post("/api/auth/code").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"9876510099\"}")
+                        .with(r -> { r.setRemoteAddr("10.0.0.8"); return r; }))
+                .andExpect(status().isOk());
+        // Non-Indian or invalid numbers are refused before anything is sent.
+        mvc.perform(post("/api/auth/code").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"12345\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void hostApplicationsReachTheTeam() throws Exception {
         mvc.perform(post("/api/host-applications").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Sunil\",\"phone\":\"98100 00000\",\"farmhouseName\":\"Bhatia Farms\","

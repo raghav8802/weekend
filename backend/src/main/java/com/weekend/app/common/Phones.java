@@ -25,4 +25,12 @@ public final class Phones {
         }
         return INDIAN_MOBILE.matcher(digits).matches() ? Optional.of(digits) : Optional.empty();
     }
+
+    /** 919812345678 becomes 919812****78, for logs. */
+    public static String mask(String phone) {
+        if (phone == null || phone.length() < 8) {
+            return "****";
+        }
+        return phone.substring(0, 6) + "****" + phone.substring(phone.length() - 2);
+    }
 }

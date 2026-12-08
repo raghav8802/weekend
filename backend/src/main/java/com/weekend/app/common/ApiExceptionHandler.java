@@ -20,7 +20,11 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     ResponseEntity<Map<String, Object>> api(ApiException ex) {
-        return error(ex.status(), ex.getMessage(), null);
+        ResponseEntity<Map<String, Object>> res = error(ex.status(), ex.getMessage(), null);
+        if (ex.code() != null) {
+            res.getBody().put("code", ex.code());
+        }
+        return res;
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
