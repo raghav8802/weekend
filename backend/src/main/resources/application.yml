@@ -15,6 +15,14 @@ server:
   # Behind Render's proxy: take the visitor's IP from X-Forwarded-For (only from trusted internal proxies).
   forward-headers-strategy: native
 
+# Error reports (server). Off while SENTRY_DSN is empty. No personal data is sent.
+sentry:
+  dsn: ${SENTRY_DSN:}
+  environment: ${APP_ENV:local}
+  send-default-pii: false
+  traces-sample-rate: 0.05
+  ignored-exceptions-for-type: com.weekend.app.common.ApiException
+
 management:
   endpoints:
     web:
@@ -22,6 +30,8 @@ management:
         include: health
 
 app:
+  # production | staging | local. Production refuses to start with test switches on.
+  env: ${APP_ENV:local}
   # Shown to guests in the WhatsApp message. Change once the brand name is final.
   brand-name: ${BRAND_NAME:Weekend}
   # Mobiles that are always team owners (comma-separated). Owners add everyone else on the Team tab.

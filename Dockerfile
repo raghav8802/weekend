@@ -19,7 +19,7 @@ RUN chmod +x gradlew && ./gradlew bootJar --no-daemon -q
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 COPY --from=api /api/build/libs/weekend-backend-*.jar app.jar
-# Free hosting plans have about 512 MB of memory.
+# Defaults for a small server; the live site sets JAVA_OPTS in render.yaml.
 ENV JAVA_OPTS="-XX:MaxRAMPercentage=75 -XX:+UseSerialGC"
 EXPOSE 8080
 CMD ["sh", "-c", "exec java $JAVA_OPTS -jar app.jar"]

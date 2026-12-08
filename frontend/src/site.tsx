@@ -62,7 +62,30 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
   const payDone = useRef<((ok: boolean) => void) | null>(null)
 
   useEffect(() => {
-    getConfig().then(setConfig).catch(() => setConfig(null))
+    getConfig()
+      .then((c) => {
+        setConfig(c)
+        // Error reports go to Sentry only when SENTRY_DSN is set; the library loads separately so it costs
+        // nothing otherwise. Phone numbers and other personal data are not sent.
+        if (c.services.sentryDsn) {
+          import('@sentry/react')
+            .then((Sentry) =>
+              Sentry.init({
+                dsn: c.services.sentryDsn,
+                environment: c.services.environment,
+                sendDefaultPii: false,
+                tracesSampleRate: 0,
+                beforeSend(event) {
+                  return JSON.parse(JSON.stringify(event).replace(/\b(91)?[6-9]\d{9}\b/g, '[phone]'))
+                },
+              }),
+            )
+            .catch(() => {
+              // Monitoring must never break the site.
+            })
+        }
+      })
+      .catch(() => setConfig(null))
   }, [])
 
   const refreshMe = useCallback(async () => {

@@ -102,7 +102,7 @@ export function Layout() {
   const team = pathname.startsWith('/admin')
   const hostPage = pathname.startsWith('/host/')
   const staff = team || hostPage
-  const demo = config?.demo.payments
+  const testSite = config?.demo.payments || config?.demo.otpOnScreen
 
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -111,9 +111,9 @@ export function Layout() {
 
   return (
     <div className="app">
-      {demo && !team && (
+      {testSite && (
         <div className="demo-banner">
-          Demo version: sample farmhouses, test payments and on-screen login codes. Nothing here is a real booking.
+          Test site: payments and login codes are simulated. Nothing here is a real booking.
         </div>
       )}
       <header className="header">

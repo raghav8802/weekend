@@ -45,4 +45,24 @@ class UnitTest {
         var internal = DatabaseUrlEnvironmentPostProcessor.convert("postgres://u:pw@dpg-abc-a/weekend");
         assertThat(internal.get("spring.datasource.url")).isEqualTo("jdbc:postgresql://dpg-abc-a/weekend");
     }
+
+    private static com.weekend.app.config.ProductionGuard guard(boolean demo, String owners, String url) {
+        var props = new com.weekend.app.config.AppProperties("Weekend", owners, null, null,
+                new com.weekend.app.config.AppProperties.Demo(demo, demo));
+        var integrations = new com.weekend.app.config.Integrations(
+                new com.weekend.app.config.Integrations.Site(url, null, null, null, null, null, null, null),
+                null, new com.weekend.app.config.Integrations.Msg91(null, null, null, null, null, null),
+                new com.weekend.app.config.Integrations.Razorpay(null, null, null, null),
+                new com.weekend.app.config.Integrations.Cloudinary(null, null, null, null), null, null);
+        return new com.weekend.app.config.ProductionGuard(props, integrations, "production");
+    }
+
+    @Test
+    void productionRefusesTestSwitches() {
+        assertThat(guard(true, "", "http://x").problems()).hasSize(4);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> guard(true, "9800000001", "https://x.in").check())
+                .hasMessageContaining("DEMO_OTP");
+        assertThat(guard(false, "9800000001", "https://weekend.in").problems()).isEmpty();
+        guard(false, "9800000001", "https://weekend.in").check();
+    }
 }

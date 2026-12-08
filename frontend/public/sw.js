@@ -1,6 +1,6 @@
 // Weekend service worker: keeps the app shell and pictures cached so the installed app opens fast.
 // API calls always go to the network, so prices and availability are never stale.
-const CACHE = 'weekend-v2'
+const CACHE = 'weekend-v3'
 const SHELL = ['/', '/manifest.webmanifest', '/favicon.svg', '/icon-192.png']
 
 self.addEventListener('install', (event) => {
@@ -26,7 +26,7 @@ self.addEventListener('fetch', (event) => {
     return
   }
   // Built files and pictures: cache first, then network.
-  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/demo/') || url.pathname.endsWith('.png')) {
+  if (url.pathname.startsWith('/assets/') || url.pathname.endsWith('.png')) {
     event.respondWith(
       caches.match(req).then(
         (hit) =>
