@@ -55,7 +55,7 @@ class ApiIntegrationTest extends IntegrationTestBase {
         assertThat(created.get("status").asText()).isEqualTo("PENDING");
         assertThat(created.get("hostPhone").asText()).isEqualTo("919812345678");
 
-        mvc.perform(get("/api/properties")).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get("/api/properties")).andExpect(jsonPath("$.total").value(0));
         mvc.perform(get("/api/properties/" + slug)).andExpect(status().isNotFound());
 
         goLive(created);
@@ -101,24 +101,24 @@ class ApiIntegrationTest extends IntegrationTestBase {
         JsonNode small = goLive(createProperty("Small Villa", "Chhattarpur", 15));
         goLive(createProperty("Sohna Retreat", "Sohna Road", 60));
 
-        mvc.perform(get("/api/properties").param("area", "chhattarpur")).andExpect(jsonPath("$.length()").value(2));
+        mvc.perform(get("/api/properties").param("area", "chhattarpur")).andExpect(jsonPath("$.total").value(2));
         mvc.perform(get("/api/properties").param("area", "Chhattarpur").param("guests", "30"))
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].slug").value(big.get("slug").asText()));
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].slug").value(big.get("slug").asText()));
 
         LocalDate nye = today.plusDays(20);
         block(big, nye, nye.plusDays(1)).andExpect(status().isCreated());
 
         mvc.perform(get("/api/properties").param("area", "Chhattarpur").param("date", nye.toString()))
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].slug").value(small.get("slug").asText()));
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].slug").value(small.get("slug").asText()));
         // A 3-night stay starting the day before still overlaps the block.
         mvc.perform(get("/api/properties").param("area", "Chhattarpur")
                         .param("date", nye.minusDays(1).toString()).param("nights", "3"))
-                .andExpect(jsonPath("$.length()").value(1));
+                .andExpect(jsonPath("$.total").value(1));
         // The day after the block ends is free again.
         mvc.perform(get("/api/properties").param("area", "Chhattarpur").param("date", nye.plusDays(2).toString()))
-                .andExpect(jsonPath("$.length()").value(2));
+                .andExpect(jsonPath("$.total").value(2));
 
         mvc.perform(get("/api/properties/" + big.get("slug").asText() + "/blocked-dates")
                         .param("from", nye.minusDays(5).toString()).param("to", nye.plusDays(5).toString()))
@@ -210,7 +210,7 @@ class ApiIntegrationTest extends IntegrationTestBase {
                 .andExpect(jsonPath("$.blocks[0].toDate").value(date.plusDays(1).toString()))
                 .andExpect(jsonPath("$.blocks[0].source").value("DIRECT_CONFIRMED"));
         mvc.perform(get("/api/properties").param("date", date.plusDays(1).toString()))
-                .andExpect(jsonPath("$.length()").value(0));
+                .andExpect(jsonPath("$.total").value(0));
 
         // Marking it booked twice does not create a second block.
         outcome(token, leadId, "BOOKED").andExpect(jsonPath("$.datesBlocked").value(false));
@@ -346,7 +346,7 @@ class ApiIntegrationTest extends IntegrationTestBase {
                 .andExpect(jsonPath("$.refundIfCancelledNow").value(50000));
         // The dates are now taken for everyone.
         mvc.perform(get("/api/properties").param("date", start.plusDays(1).toString()))
-                .andExpect(jsonPath("$.length()").value(0));
+                .andExpect(jsonPath("$.total").value(0));
         // Another guest can't see the booking.
         mvc.perform(get("/api/bookings/" + ref).header("Authorization", "Bearer " + login("9876544444")))
                 .andExpect(status().isNotFound());
@@ -362,7 +362,7 @@ class ApiIntegrationTest extends IntegrationTestBase {
                 .andExpect(jsonPath("$.status").value("CANCELLED"))
                 .andExpect(jsonPath("$.refundAmount").value(50000));
         mvc.perform(get("/api/properties").param("date", start.plusDays(1).toString()))
-                .andExpect(jsonPath("$.length()").value(1));
+                .andExpect(jsonPath("$.total").value(1));
         mvc.perform(admin(get("/api/admin/revenue")))
                 .andExpect(jsonPath("$.thisMonth.streams[4].key").value("PROTECTION_FEE"))
                 .andExpect(jsonPath("$.thisMonth.streams[4].gross").value(2360))
@@ -433,7 +433,7 @@ class ApiIntegrationTest extends IntegrationTestBase {
 
         jdbc.sql("UPDATE properties SET plan_until = :d WHERE id = CAST(:id AS uuid)")
                 .param("d", today.minusDays(1)).param("id", id).update();
-        mvc.perform(get("/api/properties")).andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(get("/api/properties")).andExpect(jsonPath("$.total").value(1));
         mvc.perform(get("/api/properties/" + p.get("slug").asText())).andExpect(status().isNotFound());
         mvc.perform(post("/api/host/" + hostId + "/boost").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"weeks\":1}")).andExpect(status().isBadRequest());
@@ -455,9 +455,9 @@ class ApiIntegrationTest extends IntegrationTestBase {
         demoPay(boost, true);
         // Boosted listings come first and are marked featured.
         mvc.perform(get("/api/properties"))
-                .andExpect(jsonPath("$[0].name").value("Green Valley"))
-                .andExpect(jsonPath("$[0].featured").value(true))
-                .andExpect(jsonPath("$[1].featured").value(false));
+                .andExpect(jsonPath("$.items[0].name").value("Green Valley"))
+                .andExpect(jsonPath("$.items[0].featured").value(true))
+                .andExpect(jsonPath("$.items[1].featured").value(false));
         mvc.perform(admin(get("/api/admin/revenue")))
                 .andExpect(jsonPath("$.thisMonth.streams[0].gross").value(1999))
                 .andExpect(jsonPath("$.thisMonth.streams[0].gst").value(305))

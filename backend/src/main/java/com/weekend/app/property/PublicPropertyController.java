@@ -43,13 +43,25 @@ public class PublicPropertyController {
         return prices.calendar(live(slug), from, to);
     }
 
+    public static final int PAGE_SIZE = 24;
+
+    public record Results(List<PublicProperty> items, int total, int page, int pageSize) {
+    }
+
+    /** One page of farmhouses (24 at a time); page starts at 1. */
     @GetMapping("/properties")
-    public List<PublicProperty> search(
+    public Results search(
             @RequestParam(required = false) String area,
             @RequestParam(required = false) @Min(1) @Max(2000) Integer guests,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
-            @RequestParam(defaultValue = "1") @Min(1) @Max(30) int nights) {
-        return properties.searchLive(area, guests, date, nights, today()).stream().map(PublicProperty::from).toList();
+            @RequestParam(defaultValue = "1") @Min(1) @Max(30) int nights,
+            @RequestParam(defaultValue = "ALL") PropertyRepository.Filter filter,
+            @RequestParam(defaultValue = "RECOMMENDED") PropertyRepository.Sort sort,
+            @RequestParam(defaultValue = "1") @Min(1) @Max(1000) int page) {
+        var found = properties.searchLive(area, guests, date, nights, today(), filter, sort, (page - 1) * PAGE_SIZE,
+                PAGE_SIZE);
+        return new Results(found.items().stream().map(PublicProperty::from).toList(), found.total(), page,
+                PAGE_SIZE);
     }
 
     @GetMapping("/areas")

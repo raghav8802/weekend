@@ -5,6 +5,9 @@ import {
   adminApplications,
   adminBookings,
   adminMe,
+  adminCsvPath,
+  ADMIN_PAGE,
+  type ListQuery,
   adminStaff,
   adminSaveStaff,
   adminAudit,
@@ -107,6 +110,8 @@ function Dashboard({ staff, onLogout }: { staff: StaffMe; onLogout: () => void }
   const [loaded, setLoaded] = useState(false)
   const [editing, setEditing] = useState<AdminProperty | 'new' | null>(null)
   const [message, setMessage] = useState<string | null>(null)
+  const [filters, setFilters] = useState<Record<'bookings' | 'leads' | 'guests', ListQuery>>({ bookings: {}, leads: {}, guests: {} })
+  const [more, setMore] = useState({ bookings: false, leads: false, guests: false })
 
   const handle = useCallback(
     (e: unknown) => {
@@ -117,20 +122,60 @@ function Dashboard({ staff, onLogout }: { staff: StaffMe; onLogout: () => void }
   )
 
   const load = useCallback(() => {
-    Promise.all([adminList(), adminLeads(), adminBookings(), adminGuests(), adminApplications(), adminRevenue()])
+    Promise.all([adminList(), adminLeads(filters.leads), adminBookings(filters.bookings), adminGuests(filters.guests), adminApplications(), adminRevenue()])
       .then(([p, l, b, g, a, r]) => {
         setProperties(p)
         setLeads(l)
         setBookings(b)
         setGuests(g)
+        setMore({ leads: l.length === ADMIN_PAGE, bookings: b.length === ADMIN_PAGE, guests: g.length === ADMIN_PAGE })
         setApps(a)
         setRevenue(r)
         setLoaded(true)
       })
       .catch(handle)
-  }, [handle])
+  }, [handle, filters])
 
   useEffect(load, [load])
+
+  async function loadMore(list: 'bookings' | 'leads' | 'guests') {
+    try {
+      if (list === 'bookings') {
+        const rows = await adminBookings({ ...filters.bookings, before: bookings[bookings.length - 1]?.createdAt })
+        setBookings((old) => [...old, ...rows])
+        setMore((m) => ({ ...m, bookings: rows.length === ADMIN_PAGE }))
+      } else if (list === 'leads') {
+        const rows = await adminLeads({ ...filters.leads, before: leads[leads.length - 1]?.createdAt })
+        setLeads((old) => [...old, ...rows])
+        setMore((m) => ({ ...m, leads: rows.length === ADMIN_PAGE }))
+      } else {
+        const rows = await adminGuests({ ...filters.guests, before: guests[guests.length - 1]?.createdAt })
+        setGuests((old) => [...old, ...rows])
+        setMore((m) => ({ ...m, guests: rows.length === ADMIN_PAGE }))
+      }
+    } catch (e) {
+      handle(e)
+    }
+  }
+
+  function tools(list: 'bookings' | 'leads' | 'guests', placeholder: string, statuses?: string[]) {
+    return (
+      <ListTools
+        key={list}
+        query={filters[list]}
+        placeholder={placeholder}
+        statuses={statuses}
+        onSearch={(q) => setFilters((f) => ({ ...f, [list]: q }))}
+        onCsv={() => download(adminCsvPath(list, filters[list]), `${list}.csv`).catch(handle)}
+      />
+    )
+  }
+
+  function moreButton(list: 'bookings' | 'leads' | 'guests') {
+    return more[list] ? (
+      <button type="button" className="btn btn-outline load-more" onClick={() => loadMore(list)}>Load more</button>
+    ) : null
+  }
 
   const names = useMemo(() => new Map(properties.map((p) => [p.id, p.name])), [properties])
 
@@ -269,6 +314,7 @@ function Dashboard({ staff, onLogout }: { staff: StaffMe; onLogout: () => void }
         </div>
       )}
 
+      {tab === 'bookings' && tools('bookings', 'Reference, guest, phone or farmhouse', ['REQUESTED', 'CONFIRMED', 'CANCELLED', 'DECLINED'])}
       {tab === 'bookings' && (
         <div className="table-wrap">
           <table>
@@ -349,6 +395,7 @@ function Dashboard({ staff, onLogout }: { staff: StaffMe; onLogout: () => void }
         </div>
       )}
 
+      {tab === 'leads' && tools('leads', 'Reference or guest name')}
       {tab === 'leads' && (
         <div className="table-wrap">
           <table>
@@ -369,6 +416,7 @@ function Dashboard({ staff, onLogout }: { staff: StaffMe; onLogout: () => void }
         </div>
       )}
 
+      {tab === 'guests' && tools('guests', 'Name or mobile number')}
       {tab === 'guests' && (
         <div className="table-wrap">
           <table>
@@ -388,6 +436,10 @@ function Dashboard({ staff, onLogout }: { staff: StaffMe; onLogout: () => void }
           </table>
         </div>
       )}
+
+      {tab === 'bookings' && moreButton('bookings')}
+      {tab === 'leads' && moreButton('leads')}
+      {tab === 'guests' && moreButton('guests')}
 
       {tab === 'reviews' && <ReviewsAdmin onError={handle} />}
       {tab === 'team' && <TeamAdmin me={staff} onError={handle} onSaved={setMessage} />}
@@ -964,5 +1016,41 @@ function AuditLog({ onError }: { onError: (e: unknown) => void }) {
         <button type="button" className="btn btn-outline" onClick={() => load(q, rows[rows.length - 1]?.id)}>Load more</button>
       )}
     </div>
+  )
+}
+
+function ListTools({
+  query,
+  placeholder,
+  statuses,
+  onSearch,
+  onCsv,
+}: {
+  query: ListQuery
+  placeholder: string
+  statuses?: string[]
+  onSearch: (q: ListQuery) => void
+  onCsv: () => void
+}) {
+  const [q, setQ] = useState(query.q ?? '')
+  const [status, setStatus] = useState(query.status ?? '')
+  return (
+    <form
+      className="row wrap list-tools"
+      onSubmit={(e) => {
+        e.preventDefault()
+        onSearch({ q: q.trim() || undefined, status: status || undefined })
+      }}
+    >
+      <input type="search" placeholder={`Search: ${placeholder}`} value={q} onChange={(e) => setQ(e.target.value)} />
+      {statuses && (
+        <select value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="">All statuses</option>
+          {statuses.map((s) => <option key={s} value={s}>{s.toLowerCase()}</option>)}
+        </select>
+      )}
+      <button className="btn btn-outline" type="submit">Search</button>
+      <button className="btn btn-ghost" type="button" onClick={onCsv}>Download CSV</button>
+    </form>
   )
 }

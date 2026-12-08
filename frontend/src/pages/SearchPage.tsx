@@ -1,25 +1,35 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { getAreas, searchProperties, type PublicProperty } from '../api'
+import { getAreas, searchProperties, type PublicProperty, type SearchFilter, type SearchSort } from '../api'
 import { Icon, type IconName } from '../components/Icon'
 import { PropertyCard } from '../components/PropertyCard'
 import { todayInIndia } from '../format'
 
 type Filter = 'all' | 'pool' | 'dayuse' | 'overnight' | 'big' | 'events'
 
-const filters: { id: Filter; label: string; icon: IconName; test: (p: PublicProperty) => boolean }[] = [
-  { id: 'all', label: 'All', icon: 'grid', test: () => true },
-  { id: 'pool', label: 'Pool', icon: 'pool', test: (p) => p.hasPool },
-  { id: 'dayuse', label: 'Day-use', icon: 'sun', test: (p) => p.dayUsePriceMin != null },
-  { id: 'overnight', label: 'Overnight', icon: 'moon', test: (p) => p.nightPriceMin != null },
-  { id: 'big', label: '50+ guests', icon: 'users', test: (p) => p.maxGuests >= 50 },
-  { id: 'events', label: 'Big events', icon: 'party', test: (p) => p.maxGuests >= 100 },
+const filters: { id: Filter; label: string; icon: IconName; api: SearchFilter }[] = [
+  { id: 'all', label: 'All', icon: 'grid', api: 'ALL' },
+  { id: 'pool', label: 'Pool', icon: 'pool', api: 'POOL' },
+  { id: 'dayuse', label: 'Day-use', icon: 'sun', api: 'DAY_USE' },
+  { id: 'overnight', label: 'Overnight', icon: 'moon', api: 'OVERNIGHT' },
+  { id: 'big', label: '50+ guests', icon: 'users', api: 'BIG' },
+  { id: 'events', label: 'Big events', icon: 'party', api: 'EVENTS' },
+]
+
+const sorts: { id: SearchSort; label: string }[] = [
+  { id: 'RECOMMENDED', label: 'Recommended' },
+  { id: 'PRICE_LOW', label: 'Price: low to high' },
+  { id: 'PRICE_HIGH', label: 'Price: high to low' },
+  { id: 'RATING', label: 'Top rated' },
 ]
 
 export function SearchPage() {
   const [params, setParams] = useSearchParams()
   const [areas, setAreas] = useState<string[]>([])
   const [results, setResults] = useState<PublicProperty[] | null>(null)
+  const [total, setTotal] = useState(0)
+  const [page, setPage] = useState(1)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const area = params.get('area') ?? ''
@@ -27,22 +37,32 @@ export function SearchPage() {
   const guests = params.get('guests') ?? ''
   const nights = params.get('nights') ?? '1'
   const filter = (params.get('filter') as Filter) || 'all'
+  const sort = (params.get('sort') as SearchSort) || 'RECOMMENDED'
+  const apiFilter = (filters.find((x) => x.id === filter) ?? filters[0]).api
 
   useEffect(() => {
     getAreas().then(setAreas).catch(() => setAreas([]))
   }, [])
 
+  const query = {
+    area: area || undefined,
+    date: date || undefined,
+    guests: guests ? Number(guests) : undefined,
+    nights: Number(nights) || 1,
+    filter: apiFilter,
+    sort,
+  }
+
   useEffect(() => {
     let current = true
-    searchProperties({
-      area: area || undefined,
-      date: date || undefined,
-      guests: guests ? Number(guests) : undefined,
-      nights: Number(nights) || 1,
-    })
+    setResults(null)
+    setPage(1)
+    searchProperties({ area: area || undefined, date: date || undefined, guests: guests ? Number(guests) : undefined,
+      nights: Number(nights) || 1, filter: apiFilter, sort })
       .then((r) => {
         if (!current) return
-        setResults(r)
+        setResults(r.items)
+        setTotal(r.total)
         setError(null)
       })
       .catch((e: Error) => current && setError(e.message))
@@ -50,12 +70,33 @@ export function SearchPage() {
     return () => {
       current = false
     }
-  }, [area, date, guests, nights])
+  }, [area, date, guests, nights, apiFilter, sort])
 
-  const shown = useMemo(() => {
-    const f = filters.find((x) => x.id === filter) ?? filters[0]
-    return results?.filter(f.test) ?? null
-  }, [results, filter])
+  async function loadMore() {
+    setLoadingMore(true)
+    try {
+      const r = await searchProperties({ ...query, page: page + 1 })
+      setResults((old) => {
+        const seen = new Set((old ?? []).map((p) => p.slug))
+        return [...(old ?? []), ...r.items.filter((p) => !seen.has(p.slug))]
+      })
+      setTotal(r.total)
+      setPage(page + 1)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load more')
+    } finally {
+      setLoadingMore(false)
+    }
+  }
+
+  const shown = results
+
+  function pickSort(id: SearchSort) {
+    const next = new URLSearchParams(params)
+    if (id === 'RECOMMENDED') next.delete('sort')
+    else next.set('sort', id)
+    setParams(next, { replace: true })
+  }
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -66,6 +107,7 @@ export function SearchPage() {
       if (v && !(key === 'nights' && v === '1')) next.set(key, v)
     }
     if (filter !== 'all') next.set('filter', filter)
+    if (sort !== 'RECOMMENDED') next.set('sort', sort)
     setParams(next)
   }
 
@@ -177,16 +219,32 @@ export function SearchPage() {
         )}
         {shown && shown.length > 0 && (
           <>
-            <p className="result-count">
-              {shown.length} {shown.length === 1 ? 'farmhouse' : 'farmhouses'}
-              {area ? ` in ${area}` : ' across Delhi NCR'}
-              {date ? ' free on your dates' : ''}
-            </p>
+            <div className="row space-between result-head">
+              <p className="result-count">
+                {total} {total === 1 ? 'farmhouse' : 'farmhouses'}
+                {area ? ` in ${area}` : ' across Delhi NCR'}
+                {date ? ' free on your dates' : ''}
+              </p>
+              <label className="sort-pick">
+                <span className="muted small">Sort</span>
+                <select value={sort} onChange={(e) => pickSort(e.target.value as SearchSort)}>
+                  {sorts.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                </select>
+              </label>
+            </div>
             <div className="grid">
               {shown.map((p) => (
                 <PropertyCard key={p.slug} p={p} query={carry.toString()} />
               ))}
             </div>
+            {shown.length < total && (
+              <div className="load-more">
+                <p className="muted small">Showing {shown.length} of {total}</p>
+                <button type="button" className="btn btn-outline" disabled={loadingMore} onClick={loadMore}>
+                  {loadingMore ? 'Loading…' : 'Show more farmhouses'}
+                </button>
+              </div>
+            )}
           </>
         )}
       </section>

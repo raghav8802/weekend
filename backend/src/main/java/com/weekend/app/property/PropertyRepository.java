@@ -53,12 +53,26 @@ public class PropertyRepository {
     /** SQL for "guests can see it": verified and the plan has not run out. */
     private static final String LISTED = "p.status = 'LIVE' AND p.plan_until >= :today";
 
+    /** How search results are ordered. Boosted listings always come first within "recommended". */
+    public enum Sort { RECOMMENDED, PRICE_LOW, PRICE_HIGH, RATING }
+
+    /** The quick filters on the search page. */
+    public enum Filter { ALL, POOL, DAY_USE, OVERNIGHT, BIG, EVENTS }
+
+    public record SearchPage(List<Property> items, int total) {
+    }
+
+    /** Lowest listed price: day use if offered, else a night. */
+    private static final String FROM_PRICE = "coalesce(p.day_use_price_min, p.night_price_min)";
+
     /**
      * Listed farmhouses that fit the group and, when a date is given, are free for
-     * every day in [date, date + nights). Boosted listings come first.
+     * every day in [date, date + nights). One page at a time, with the total count.
      */
-    public List<Property> searchLive(String area, Integer guests, LocalDate date, int nights, LocalDate today) {
-        StringBuilder sql = new StringBuilder("SELECT p.* FROM properties p WHERE " + LISTED);
+    public SearchPage searchLive(String area, Integer guests, LocalDate date, int nights, LocalDate today,
+                                 Filter filter, Sort sort, int offset, int limit) {
+        StringBuilder sql = new StringBuilder("SELECT p.*, count(*) OVER () AS total FROM properties p WHERE "
+                + LISTED);
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("today", today);
         if (area != null && !area.isBlank()) {
@@ -69,14 +83,41 @@ public class PropertyRepository {
             sql.append(" AND p.max_guests >= :guests");
             params.put("guests", guests);
         }
+        sql.append(switch (filter) {
+            case ALL -> "";
+            case POOL -> " AND p.has_pool";
+            case DAY_USE -> " AND p.day_use_price_min IS NOT NULL";
+            case OVERNIGHT -> " AND p.night_price_min IS NOT NULL";
+            case BIG -> " AND p.max_guests >= 50";
+            case EVENTS -> " AND p.max_guests >= 100";
+        });
         if (date != null) {
             sql.append(" AND NOT EXISTS (SELECT 1 FROM availability_blocks b WHERE b.property_id = p.id"
                     + " AND b.start_date < :endDate AND b.end_date > :startDate)");
             params.put("startDate", date);
             params.put("endDate", date.plusDays(nights));
         }
-        sql.append(" ORDER BY (p.boosted_until > now()) DESC NULLS LAST, p.verified_at DESC NULLS LAST, p.name");
-        return jdbc.sql(sql.toString()).params(params).query(MAPPER).list();
+        sql.append(switch (sort) {
+            case PRICE_LOW -> " ORDER BY " + FROM_PRICE + " ASC NULLS LAST, p.name";
+            case PRICE_HIGH -> " ORDER BY " + FROM_PRICE + " DESC NULLS LAST, p.name";
+            case RATING -> " ORDER BY (p.rating_sum::numeric / NULLIF(p.rating_count, 0)) DESC NULLS LAST,"
+                    + " p.rating_count DESC, p.name";
+            case RECOMMENDED -> " ORDER BY (p.boosted_until > now()) DESC NULLS LAST,"
+                    + " (p.rating_count > 0) DESC, p.verified_at DESC NULLS LAST, p.name";
+        });
+        sql.append(", p.id LIMIT :limit OFFSET :offset");
+        params.put("limit", limit);
+        params.put("offset", offset);
+        int[] total = {0};
+        List<Property> items = jdbc.sql(sql.toString()).params(params).query((rs, i) -> {
+            total[0] = rs.getInt("total");
+            return map(rs, i);
+        }).list();
+        if (items.isEmpty() && offset > 0) {
+            // Past the last page: still report how many there are.
+            total[0] = searchLive(area, guests, date, nights, today, filter, sort, 0, 1).total();
+        }
+        return new SearchPage(items, total[0]);
     }
 
     public List<String> liveAreas(LocalDate today) {

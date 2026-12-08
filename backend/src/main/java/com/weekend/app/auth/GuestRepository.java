@@ -61,13 +61,19 @@ public class GuestRepository {
                                int contacts, int bookings, OffsetDateTime createdAt) {
     }
 
-    public List<GuestSummary> summaries(int limit) {
+    /** Newest first; q matches name or number; before = createdAt of the last row already shown. */
+    public List<GuestSummary> summaries(String q, OffsetDateTime before, int limit) {
         return jdbc.sql("""
                 SELECT g.*, (SELECT count(*) FROM leads l WHERE l.guest_id = g.id) AS contacts,
                        (SELECT count(*) FROM bookings b WHERE b.guest_id = g.id AND b.status <> 'PENDING_PAYMENT')
                            AS bookings
-                FROM guests g ORDER BY g.created_at DESC LIMIT :limit
+                FROM guests g
+                WHERE (CAST(:before AS timestamptz) IS NULL OR g.created_at < :before)
+                  AND (CAST(:q AS text) IS NULL OR g.name ILIKE :q OR g.phone LIKE :q)
+                ORDER BY g.created_at DESC LIMIT :limit
                 """)
+                .param("before", before)
+                .param("q", q == null || q.isBlank() ? null : "%" + q.trim().replace("%", "") + "%")
                 .param("limit", limit)
                 .query((rs, i) -> new GuestSummary(rs.getObject("id", UUID.class), rs.getString("phone"),
                         rs.getString("name"), rs.getInt("contact_credits"),

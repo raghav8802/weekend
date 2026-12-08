@@ -557,6 +557,19 @@ export interface SearchParams {
   guests?: number
   date?: string
   nights?: number
+  filter?: SearchFilter
+  sort?: SearchSort
+  page?: number
+}
+
+export type SearchFilter = 'ALL' | 'POOL' | 'DAY_USE' | 'OVERNIGHT' | 'BIG' | 'EVENTS'
+export type SearchSort = 'RECOMMENDED' | 'PRICE_LOW' | 'PRICE_HIGH' | 'RATING'
+
+export interface SearchResults {
+  items: PublicProperty[]
+  total: number
+  page: number
+  pageSize: number
 }
 
 export function searchProperties(p: SearchParams) {
@@ -565,7 +578,10 @@ export function searchProperties(p: SearchParams) {
   if (p.guests) q.set('guests', String(p.guests))
   if (p.date) q.set('date', p.date)
   if (p.date && p.nights && p.nights > 1) q.set('nights', String(p.nights))
-  return request<PublicProperty[]>(`/api/properties?${q}`)
+  if (p.filter && p.filter !== 'ALL') q.set('filter', p.filter)
+  if (p.sort && p.sort !== 'RECOMMENDED') q.set('sort', p.sort)
+  if (p.page && p.page > 1) q.set('page', String(p.page))
+  return request<SearchResults>(`/api/properties?${q}`)
 }
 
 export const getAreas = () => request<string[]>('/api/areas')
@@ -725,8 +741,26 @@ export const adminSaveSpecialPrice = (id: string, sp: SpecialPrice) =>
   request<SpecialPrice[]>(`/api/admin/properties/${id}/special-prices`, { method: 'PUT', body: JSON.stringify(sp) })
 export const adminDeleteSpecialPrice = (id: string, day: string) =>
   request<SpecialPrice[]>(`/api/admin/properties/${id}/special-prices/${day}`, { method: 'DELETE' })
-export const adminLeads = () => request<Lead[]>('/api/admin/leads')
-export const adminBookings = () => request<Booking[]>('/api/admin/bookings')
+/** Team list filters: search text and, for "load more", the createdAt of the last row shown. */
+export interface ListQuery {
+  q?: string
+  status?: string
+  before?: string
+}
+const listQuery = (l: ListQuery = {}) => {
+  const p = new URLSearchParams()
+  if (l.q) p.set('q', l.q)
+  if (l.status) p.set('status', l.status)
+  if (l.before) p.set('before', l.before)
+  const s = p.toString()
+  return s ? `?${s}` : ''
+}
+/** Rows the server sends per page on the team lists. */
+export const ADMIN_PAGE = 200
+export const adminLeads = (l?: ListQuery) => request<Lead[]>(`/api/admin/leads${listQuery(l)}`)
+export const adminBookings = (l?: ListQuery) => request<Booking[]>(`/api/admin/bookings${listQuery(l)}`)
+export const adminCsvPath = (list: 'bookings' | 'leads' | 'guests', l?: ListQuery) =>
+  `/api/admin/${list}.csv${listQuery({ q: l?.q, status: l?.status })}`
 export const adminRefund = (ref: string, reason: string) =>
   request<Booking>(`/api/admin/bookings/${encodeURIComponent(ref)}/refund`, post({ reason }))
 export const adminSettleDeposit = (ref: string, keep: number) =>
@@ -736,7 +770,7 @@ export const adminHideReview = (ref: string, hidden: boolean) =>
   request<void>(`/api/admin/reviews/${encodeURIComponent(ref)}/hidden`, post({ hidden }))
 export const adminPayoutPaid = (ref: string) =>
   request<Booking>(`/api/admin/bookings/${encodeURIComponent(ref)}/payout-paid`, { method: 'POST' })
-export const adminGuests = () => request<GuestSummary[]>('/api/admin/guests')
+export const adminGuests = (l?: ListQuery) => request<GuestSummary[]>(`/api/admin/guests${listQuery(l)}`)
 export const adminRevenue = () => request<Revenue>('/api/admin/revenue')
 export const adminRefundDone = (id: string) =>
   request<void>(`/api/admin/refunds/${id}/done`, post({}))

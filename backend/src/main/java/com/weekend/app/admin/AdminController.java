@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Team-only: bookings, refunds, payouts, guests, host sign-ups and revenue. Login required (SecurityConfig). */
@@ -108,9 +109,14 @@ public class AdminController {
                 .list();
     }
 
+    /** Rows per page on the team lists; "load more" passes the createdAt of the last row as before. */
+    public static final int PAGE = 200;
+
     @GetMapping("/bookings")
-    public List<BookingView> bookings() {
-        return bookings.forTeam(500);
+    public List<BookingView> bookings(@RequestParam(required = false) String q,
+                                      @RequestParam(required = false) String status,
+                                      @RequestParam(required = false) OffsetDateTime before) {
+        return bookings.forTeam(q, status, before, PAGE);
     }
 
     @PostMapping("/bookings/{reference}/refund")
@@ -133,8 +139,9 @@ public class AdminController {
     }
 
     @GetMapping("/guests")
-    public List<GuestSummary> guests() {
-        return guests.summaries(500);
+    public List<GuestSummary> guests(@RequestParam(required = false) String q,
+                                     @RequestParam(required = false) OffsetDateTime before) {
+        return guests.summaries(q, before, PAGE);
     }
 
     @PostMapping("/properties/{id}/plan")

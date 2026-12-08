@@ -57,6 +57,20 @@ public class LeadRepository {
                 .param("propertyId", propertyId).param("limit", limit).query(MAPPER).list();
     }
 
+    /** The team's lead list, newest first, optionally for one farmhouse or matching a reference or name. */
+    public List<Lead> forTeam(UUID propertyId, String q, OffsetDateTime before, int limit) {
+        return jdbc.sql("""
+                SELECT * FROM leads
+                WHERE (CAST(:p AS uuid) IS NULL OR property_id = :p)
+                  AND (CAST(:before AS timestamptz) IS NULL OR created_at < :before)
+                  AND (CAST(:q AS text) IS NULL OR reference ILIKE :q OR guest_name ILIKE :q)
+                ORDER BY created_at DESC LIMIT :limit
+                """)
+                .param("p", propertyId).param("before", before)
+                .param("q", q == null || q.isBlank() ? null : "%" + q.trim().replace("%", "") + "%")
+                .param("limit", limit).query(MAPPER).list();
+    }
+
     public List<Lead> findRecent(int limit) {
         return jdbc.sql("SELECT * FROM leads ORDER BY created_at DESC LIMIT :limit")
                 .param("limit", limit).query(MAPPER).list();

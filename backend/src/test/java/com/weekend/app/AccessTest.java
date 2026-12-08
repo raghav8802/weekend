@@ -11,6 +11,7 @@ import com.weekend.app.auth.SessionCookie;
 import jakarta.servlet.http.Cookie;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 
@@ -95,5 +96,55 @@ class AccessTest extends IntegrationTestBase {
                 .andExpect(status().isNoContent());
         mvc.perform(get("/api/me").cookie(cookie)).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/me").header("Authorization", "Bearer " + other)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void searchPagesSortsAndFilters() throws Exception {
+        for (int i = 0; i < 26; i++) {
+            goLive(createProperty("Farm " + (char) ('A' + i), i % 2 == 0 ? "Chhattarpur" : "Sohna Road", 20 + i * 5));
+        }
+        mvc.perform(get("/api/properties"))
+                .andExpect(jsonPath("$.total").value(26))
+                .andExpect(jsonPath("$.pageSize").value(24))
+                .andExpect(jsonPath("$.items.length()").value(24));
+        mvc.perform(get("/api/properties").param("page", "2")).andExpect(jsonPath("$.items.length()").value(2));
+        mvc.perform(get("/api/properties").param("page", "9")).andExpect(jsonPath("$.total").value(26))
+                .andExpect(jsonPath("$.items.length()").value(0));
+        mvc.perform(get("/api/properties").param("filter", "EVENTS")).andExpect(jsonPath("$.total").value(10));
+        mvc.perform(get("/api/properties").param("sort", "NOPE")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void teamListsSearchAndExport() throws Exception {
+        login("9876500021");
+        login("9876500022");
+        mvc.perform(admin(get("/api/admin/guests")).param("q", "500021"))
+                .andExpect(jsonPath("$.length()").value(1));
+        String csv = mvc.perform(admin(get("/api/admin/guests.csv")))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(csv).startsWith("Phone,Name,Joined").contains("919876500021").contains("919876500022");
+        mvc.perform(admin(get("/api/admin/bookings.csv"))).andExpect(status().isOk());
+        mvc.perform(admin(get("/api/admin/leads.csv"))).andExpect(status().isOk());
+    }
+
+    @Autowired
+    com.weekend.app.jobs.CleanupJob cleanup;
+
+    @Test
+    void nightlyCleanupRemovesExpiredSessions() throws Exception {
+        String token = sessionFor("919876500031");
+        jdbc.sql("UPDATE sessions SET expires_at = now() - interval '1 day'").update();
+        assertThat(cleanup.run()).isGreaterThanOrEqualTo(1);
+        mvc.perform(get("/api/me").header("Authorization", "Bearer " + token)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void pagesCarrySecurityHeaders() throws Exception {
+        mvc.perform(get("/api/config"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Content-Security-Policy", org.hamcrest.Matchers.containsString("checkout.razorpay.com")))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("X-Frame-Options", "DENY"));
     }
 }

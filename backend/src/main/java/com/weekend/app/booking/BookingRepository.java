@@ -102,9 +102,28 @@ public class BookingRepository {
                 .param("d", day).query(MAPPER).list();
     }
 
-    public List<Booking> recent(int limit) {
-        return jdbc.sql("SELECT * FROM bookings WHERE status NOT IN ('PENDING_PAYMENT') ORDER BY created_at DESC LIMIT :n")
+    /**
+     * The team's booking list, newest first. q matches the reference, guest name or number, or farmhouse name;
+     * before is the createdAt of the last row already shown ("load more").
+     */
+    public List<Booking> forTeam(String q, String status, OffsetDateTime before, int limit) {
+        return jdbc.sql("""
+                SELECT b.* FROM bookings b JOIN properties p ON p.id = b.property_id
+                WHERE b.status <> 'PENDING_PAYMENT'
+                  AND (CAST(:status AS text) IS NULL OR b.status = :status)
+                  AND (CAST(:before AS timestamptz) IS NULL OR b.created_at < :before)
+                  AND (CAST(:q AS text) IS NULL OR b.reference ILIKE :q OR b.guest_name ILIKE :q
+                       OR b.guest_phone LIKE :q OR p.name ILIKE :q)
+                ORDER BY b.created_at DESC LIMIT :n
+                """)
+                .param("status", status == null || status.isBlank() ? null : status)
+                .param("before", before)
+                .param("q", like(q))
                 .param("n", limit).query(MAPPER).list();
+    }
+
+    static String like(String q) {
+        return q == null || q.isBlank() ? null : "%" + q.trim().replace("%", "").replace("_", "") + "%";
     }
 
     /** First payment arrived (in full, or the advance). */

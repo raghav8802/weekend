@@ -89,7 +89,9 @@ public class AdminPropertyController {
     }
 
     @GetMapping("/leads")
-    public List<Lead> leads(@RequestParam(required = false) UUID propertyId) {
-        return propertyId == null ? leads.findRecent(500) : leads.findByProperty(propertyId, 500);
+    public List<Lead> leads(@RequestParam(required = false) UUID propertyId,
+                            @RequestParam(required = false) String q,
+                            @RequestParam(required = false) java.time.OffsetDateTime before) {
+        return leads.forTeam(propertyId, q, before, com.weekend.app.admin.AdminController.PAGE);
     }
 }

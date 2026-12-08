@@ -13,6 +13,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.csrf.CsrfFilter;
@@ -25,6 +26,26 @@ import org.springframework.security.web.csrf.CsrfFilter;
  */
 @Configuration
 public class SecurityConfig {
+
+    /**
+     * What the browser may load. Outside services: Razorpay checkout, Cloudflare Turnstile (bot check), Google
+     * Fonts, Google Analytics, Cloudinary photos and uploads, and Sentry error reports.
+     */
+    static final String CSP = String.join("; ",
+            "default-src 'self'",
+            "script-src 'self' https://checkout.razorpay.com https://challenges.cloudflare.com"
+                    + " https://www.googletagmanager.com",
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+            "font-src 'self' https://fonts.gstatic.com data:",
+            "img-src 'self' data: blob: https://res.cloudinary.com https://*.razorpay.com"
+                    + " https://www.googletagmanager.com https://*.google-analytics.com",
+            "connect-src 'self' https://api.cloudinary.com https://*.razorpay.com https://*.google-analytics.com"
+                    + " https://*.analytics.google.com https://www.googletagmanager.com https://*.sentry.io",
+            "frame-src https://*.razorpay.com https://challenges.cloudflare.com",
+            "frame-ancestors 'none'",
+            "form-action 'self'",
+            "base-uri 'self'",
+            "object-src 'none'");
 
     @Bean
     SecurityFilterChain filterChain(HttpSecurity http, AuthService auth, StaffService staff,
@@ -45,6 +66,13 @@ public class SecurityConfig {
                                 "/api/admin/applications/*/status").hasRole("STAFF")
                         .requestMatchers("/api/admin/**").hasAnyRole("OWNER", "MANAGER")
                         .anyRequest().permitAll())
+                .headers(h -> h
+                        .contentSecurityPolicy(c -> c.policyDirectives(CSP))
+                        .httpStrictTransportSecurity(t -> t.includeSubDomains(true).maxAgeInSeconds(31_536_000))
+                        .referrerPolicy(r -> r.policy(ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+                        .frameOptions(f -> f.deny())
+                        .permissionsPolicyHeader(pp -> pp.policy(
+                                "camera=(), microphone=(), geolocation=(self), payment=(self \"https://checkout.razorpay.com\")")))
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint((req, res, ex) -> json(res, 401, "Please log in with a team number"))
                         .accessDeniedHandler((req, res, ex) -> json(res, 403, "Your team role can't do this")));

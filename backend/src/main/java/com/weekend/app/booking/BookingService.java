@@ -488,8 +488,8 @@ public class BookingService implements PaymentHandler {
         return bookings.forProperty(p.id()).stream().map(b -> view(b, Audience.HOST)).toList();
     }
 
-    public List<BookingView> forTeam(int limit) {
-        return bookings.recent(limit).stream().map(b -> view(b, Audience.TEAM)).toList();
+    public List<BookingView> forTeam(String q, String status, OffsetDateTime before, int limit) {
+        return bookings.forTeam(q, status, before, limit).stream().map(b -> view(b, Audience.TEAM)).toList();
     }
 
     public BookingView view(Booking b, Audience who) {
