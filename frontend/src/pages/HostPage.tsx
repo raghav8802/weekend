@@ -9,6 +9,9 @@ import {
   deleteAddon,
   getHostView,
   hostCancelBooking,
+  hostDeleteSpecialPrice,
+  hostSaveSpecialPrice,
+  hostSpecialPrices,
   setLeadOutcome,
   unblock,
   updateAddon,
@@ -19,6 +22,7 @@ import {
   type Lead,
 } from '../api'
 import { Icon } from '../components/Icon'
+import { SpecialPrices } from '../components/SpecialPrices'
 import { useSite } from '../site'
 import { inr, prettyDate, prettyDateTime, slotLabel, todayInIndia } from '../format'
 
@@ -34,6 +38,7 @@ export function HostPage() {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('overview')
+  const loadSpecials = useCallback(() => hostSpecialPrices(token), [token])
 
   const load = useCallback(() => {
     getHostView(token)
@@ -214,6 +219,19 @@ export function HostPage() {
               ))}
             </ul>
           )}
+        </section>
+      )}
+
+      {tab === 'calendar' && (
+        <section className="panel">
+          <h2>Special-date prices</h2>
+          <SpecialPrices
+            dayUse={property.dayUsePriceMin != null}
+            night={property.nightPriceMin != null}
+            load={loadSpecials}
+            save={(sp) => hostSaveSpecialPrice(token, sp)}
+            remove={(day) => hostDeleteSpecialPrice(token, day)}
+          />
         </section>
       )}
 

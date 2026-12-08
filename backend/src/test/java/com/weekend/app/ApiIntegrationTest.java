@@ -55,7 +55,7 @@ class ApiIntegrationTest {
     void clean() {
         jdbc.sql("""
                 TRUNCATE availability_blocks, leads, properties, guests, sessions, otp_codes, payments, bookings,
-                    booking_addons, addons, host_applications CASCADE
+                    booking_addons, addons, host_applications, special_prices CASCADE
                 """).update();
         rateLimiter.reset();
     }
@@ -462,6 +462,72 @@ class ApiIntegrationTest {
                 .andExpect(jsonPath("$.thisMonth.streams[0].gross").value(1999))
                 .andExpect(jsonPath("$.thisMonth.streams[0].gst").value(305))
                 .andExpect(jsonPath("$.thisMonth.streams[1].gross").value(998));
+    }
+
+    @Test
+    void pricesFollowWeekendsSpecialDatesAndGroupSize() throws Exception {
+        Map<String, Object> f = form("Price Farm", "Bijwasan", 60);
+        f.put("nightPriceMax", 30000);
+        f.put("baseGuests", 20);
+        f.put("extraGuestPrice", 500);
+        JsonNode p = json.readTree(mvc.perform(admin(post("/api/admin/properties"))
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(f)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+        goLive(p);
+        String slug = p.get("slug").asText();
+        String hostToken = p.get("hostToken").asText();
+        LocalDate sat = today.plusDays(3);
+        while (sat.getDayOfWeek() != java.time.DayOfWeek.SATURDAY) {
+            sat = sat.plusDays(1);
+        }
+
+        // Saturday day-use uses the weekend price; Monday the weekday price plus 5 extra guests.
+        quote(slug, Map.of("slotType", "DAY_USE", "startDate", sat.toString(), "guests", 20))
+                .andExpect(jsonPath("$.rent").value(25000))
+                .andExpect(jsonPath("$.days[0].label").value("Weekend"));
+        quote(slug, Map.of("slotType", "DAY_USE", "startDate", sat.plusDays(2).toString(), "guests", 25))
+                .andExpect(jsonPath("$.rent").value(17500))
+                .andExpect(jsonPath("$.extraGuests").value(5))
+                .andExpect(jsonPath("$.extraGuestCharge").value(2500));
+        // Friday and Saturday nights are both weekend nights.
+        quote(slug, Map.of("slotType", "NIGHT", "startDate", sat.minusDays(1).toString(), "nights", 2, "guests", 10))
+                .andExpect(jsonPath("$.rent").value(60000));
+
+        // The host sets a special price for one date; it replaces the weekend price.
+        LocalDate party = sat.plusDays(7);
+        mvc.perform(put("/api/host/" + hostToken + "/special-prices").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("day", party.toString(), "label", "New Year's Eve",
+                                "dayUsePrice", 60000))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].label").value("New Year's Eve"));
+        quote(slug, Map.of("slotType", "DAY_USE", "startDate", party.toString(), "guests", 20))
+                .andExpect(jsonPath("$.rent").value(60000))
+                .andExpect(jsonPath("$.days[0].label").value("New Year's Eve"));
+        // No special night price that date, so the night stays at the weekend price.
+        quote(slug, Map.of("slotType", "NIGHT", "startDate", party.toString(), "nights", 1, "guests", 10))
+                .andExpect(jsonPath("$.rent").value(30000));
+        mvc.perform(get("/api/properties/" + slug + "/prices").param("from", sat.toString())
+                        .param("to", party.toString()))
+                .andExpect(jsonPath("$[0].dayUse").value(25000))
+                .andExpect(jsonPath("$[2].dayUse").value(15000))
+                .andExpect(jsonPath("$[7].dayUse").value(60000))
+                .andExpect(jsonPath("$[7].label").value("New Year's Eve"));
+
+        mvc.perform(delete("/api/host/" + hostToken + "/special-prices/" + party))
+                .andExpect(jsonPath("$.length()").value(0));
+
+        Map<String, Object> bad = form("Bad Prices", "Bijwasan", 60);
+        bad.put("dayUsePriceMax", 10000);
+        mvc.perform(admin(post("/api/admin/properties")).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(bad)))
+                .andExpect(status().isBadRequest());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions quote(String slug, Map<String, Object> stay)
+            throws Exception {
+        return mvc.perform(post("/api/properties/" + slug + "/quote").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(stay)))
+                .andExpect(status().isOk());
     }
 
     @Test

@@ -7,19 +7,26 @@ import {
   getAddons,
   getBlockedDates,
   getProperty,
+  getQuote,
   type Addon,
   type BookingSlot,
   type Channel,
   type LeadResponse,
   type PublicProperty,
+  type Quote,
   type SlotType,
 } from '../api'
 import { Icon, amenityIcon } from '../components/Icon'
 import { Scenery } from '../components/Photos'
 import { useSite } from '../site'
-import { addDays, inr, prettyDate, priceRange, slotLabel, todayInIndia } from '../format'
+import { addDays, inr, prettyDate, rentLines, slotLabel, todayInIndia } from '../format'
 
 const CALENDAR_DAYS = 120
+
+function weekdayWeekend(weekday: number, weekend: number | undefined, when: string) {
+  if (weekend == null || weekend === weekday) return inr(weekday)
+  return `${inr(weekday)} weekdays · ${inr(weekend)} ${when}`
+}
 
 export function PropertyPage() {
   const { slug = '' } = useParams()
@@ -69,8 +76,6 @@ export function PropertyPage() {
   }
 
   const p = property
-  const dayUse = priceRange(p.dayUsePriceMin, p.dayUsePriceMax)
-  const night = priceRange(p.nightPriceMin, p.nightPriceMax)
   const photos = p.photoUrls.slice(0, 5)
 
   return (
@@ -173,23 +178,27 @@ export function PropertyPage() {
           <section className="section">
             <h2>Prices</h2>
             <div className="price-table">
-              {dayUse && (
+              {p.dayUsePriceMin != null && (
                 <div>
                   <Icon name="sun" size={22} />
                   <span>Day-use</span>
-                  <strong>{dayUse}</strong>
+                  <strong>{weekdayWeekend(p.dayUsePriceMin, p.dayUsePriceMax, 'Sat–Sun')}</strong>
                 </div>
               )}
-              {night && (
+              {p.nightPriceMin != null && (
                 <div>
                   <Icon name="moon" size={22} />
                   <span>Per night</span>
-                  <strong>{night}</strong>
+                  <strong>{weekdayWeekend(p.nightPriceMin, p.nightPriceMax, 'Fri–Sat nights')}</strong>
                 </div>
               )}
             </div>
             <p className="muted small">
-              Booking on the site uses the lowest price. Bigger groups or peak dates may cost more when agreed with the host directly.
+              {p.baseGuests != null && p.extraGuestPrice != null && (
+                <>Prices include up to {p.baseGuests} guests; each extra guest is {inr(p.extraGuestPrice)} per {p.nightPriceMin != null && p.dayUsePriceMin == null ? 'night' : 'day or night'}. </>
+              )}
+              Festivals and New Year may have their own price. Pick a date to see the exact price.
+              {p.securityDeposit != null && <> A refundable security deposit of {inr(p.securityDeposit)} is collected with the booking.</>}
             </p>
           </section>
 
@@ -329,11 +338,27 @@ function BookForm({ property, blocked, initialDate, initialGuests }: FormProps) 
 
   const units = slot === 'NIGHT' ? nights : 1
   const clash = useClash(date, units, blocked)
-  const unitPrice = (slot === 'NIGHT' ? property.nightPriceMin : property.dayUsePriceMin) ?? 0
-  const rent = unitPrice * units
+  const guestCount = Number(guests)
+  const canQuote = Boolean(date) && guestCount > 0 && guestCount <= property.maxGuests && clash === null
+  const [quote, setQuote] = useState<Quote | null>(null)
   const pr = config?.pricing
-  const fee = pr ? Math.max(pr.protectionFeeMin, Math.round((rent * pr.protectionFeePercent) / 100)) : 0
-  const feeGst = pr ? Math.round((fee * pr.gstPercent) / 100) : 0
+  const fromPrice = (slot === 'NIGHT' ? property.nightPriceMin : property.dayUsePriceMin) ?? 0
+
+  // The server knows weekend and special-date prices, so the card always asks it for the real price.
+  useEffect(() => {
+    if (!canQuote) return
+    let current = true
+    const t = window.setTimeout(() => {
+      getQuote(property.slug, { slotType: slot, startDate: date, nights: slot === 'NIGHT' ? nights : undefined, guests: guestCount })
+        .then((q) => current && setQuote(q))
+        .catch(() => current && setQuote(null))
+    }, 250)
+    return () => {
+      current = false
+      window.clearTimeout(t)
+    }
+  }, [canQuote, property.slug, slot, date, nights, guestCount])
+  const shown = canQuote ? quote : null
 
   function next() {
     setError(null)
@@ -353,7 +378,17 @@ function BookForm({ property, blocked, initialDate, initialGuests }: FormProps) 
   return (
     <>
       <p className="enquiry-price">
-        <strong>{inr(unitPrice)}</strong> <span className="muted">{slot === 'NIGHT' ? 'night' : 'day-use'}</span>
+        {shown ? (
+          <>
+            <strong>{inr(shown.rent)}</strong>{' '}
+            <span className="muted">{slot === 'NIGHT' ? `for ${units} ${units === 1 ? 'night' : 'nights'}` : 'day-use'}</span>
+          </>
+        ) : (
+          <>
+            <span className="muted">from </span><strong>{inr(fromPrice)}</strong>{' '}
+            <span className="muted">{slot === 'NIGHT' ? 'night' : 'day-use'}</span>
+          </>
+        )}
       </p>
       {slots.length > 1 && (
         <div className="segmented" role="radiogroup" aria-label="Type of booking">
@@ -392,19 +427,27 @@ function BookForm({ property, blocked, initialDate, initialGuests }: FormProps) 
         Reserve
       </button>
       <p className="muted small center">You won’t be charged yet. Add DJ, catering and more on the next step.</p>
-      {rent > 0 && pr && (
+      {shown && pr && (
         <dl className="mini-bill">
-          <div>
-            <dt>{inr(unitPrice)} × {units} {slot === 'NIGHT' ? (units === 1 ? 'night' : 'nights') : 'day'}</dt>
-            <dd>{inr(rent)}</dd>
-          </div>
+          {rentLines(shown.days, slot === 'NIGHT').map((l) => (
+            <div key={l.text}>
+              <dt>{l.text}</dt>
+              <dd>{inr(l.amount)}</dd>
+            </div>
+          ))}
+          {shown.extraGuestCharge > 0 && (
+            <div>
+              <dt>{shown.extraGuests} extra guests</dt>
+              <dd>{inr(shown.extraGuestCharge)}</dd>
+            </div>
+          )}
           <div>
             <dt>Protection fee + GST</dt>
-            <dd>{inr(fee + feeGst)}</dd>
+            <dd>{inr(shown.fee + shown.feeGst)}</dd>
           </div>
           <div className="total">
             <dt>Total before add-ons</dt>
-            <dd>{inr(rent + fee + feeGst)}</dd>
+            <dd>{inr(shown.rent + shown.fee + shown.feeGst)}</dd>
           </div>
         </dl>
       )}

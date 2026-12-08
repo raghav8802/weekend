@@ -14,7 +14,7 @@ import {
 import { Icon, amenityIcon } from '../components/Icon'
 import { Scenery } from '../components/Photos'
 import { useSite } from '../site'
-import { inr, prettyDate, slotLabel } from '../format'
+import { inr, prettyDate, slotLabel, rentLines } from '../format'
 
 /** Step 2 of a protected booking: choose add-ons, see the full bill, log in and pay. */
 export function BookPage() {
@@ -114,7 +114,6 @@ export function BookPage() {
     )
   }
 
-  const units = slot === 'NIGHT' ? nights : 1
 
   return (
     <div className="container book">
@@ -219,7 +218,12 @@ export function BookPage() {
           </div>
           {quote ? (
             <dl className="bill-lines">
-              <div><dt>{inr(quote.unitPrice)} × {units} {slot === 'NIGHT' ? (units === 1 ? 'night' : 'nights') : 'day'}</dt><dd>{inr(quote.rent)}</dd></div>
+              {rentLines(quote.days, slot === 'NIGHT').map((l) => (
+                <div key={l.text}><dt>{l.text}</dt><dd>{inr(l.amount)}</dd></div>
+              ))}
+              {quote.extraGuestCharge > 0 && (
+                <div><dt>{quote.extraGuests} extra guests</dt><dd>{inr(quote.extraGuestCharge)}</dd></div>
+              )}
               {quote.addons.map((l) => (
                 <div key={l.addonId}>
                   <dt>{l.name}{l.quantity > 1 ? ` × ${l.quantity}` : ''}</dt>

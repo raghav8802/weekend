@@ -25,10 +25,22 @@ public class PublicPropertyController {
 
     private final PropertyRepository properties;
     private final AvailabilityRepository availability;
+    private final PriceService prices;
 
-    public PublicPropertyController(PropertyRepository properties, AvailabilityRepository availability) {
+    public PublicPropertyController(PropertyRepository properties, AvailabilityRepository availability,
+                                    PriceService prices) {
         this.properties = properties;
         this.availability = availability;
+        this.prices = prices;
+    }
+
+    /** Price of each day between from and to (inclusive): special dates, weekends and weekdays. */
+    @GetMapping("/properties/{slug}/prices")
+    public List<PriceService.DayRate> prices(
+            @PathVariable String slug,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return prices.calendar(live(slug), from, to);
     }
 
     @GetMapping("/properties")

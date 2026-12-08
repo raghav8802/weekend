@@ -236,7 +236,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                 "Music off by 10 PM outdoors.\nNo outside DJ without the host's permission.\n"
                         + "Pool closes at 8 PM.\nGuests are responsible for any damage.",
                 f.guests(), f.rooms(), f.pool(), f.amenities(), photos, f.dayMin(), f.dayMax(), f.nightMin(),
-                f.nightMax(), f.host(), String.format("9190000001%02d", index + 1), Tokens.hostToken(),
+                f.nightMax(), null, null, index % 4 != 1, f.guests() >= 100 ? 10000 : null, f.host(), String.format("9190000001%02d", index + 1), Tokens.hostToken(),
                 PropertyStatus.LIVE, null, null, null, plan, until, null, true);
         properties.insert(p);
         properties.updateStatus(p.id(), PropertyStatus.LIVE);

@@ -15,6 +15,7 @@ import com.weekend.app.payment.PaymentHandler;
 import com.weekend.app.payment.PaymentRepository;
 import com.weekend.app.payment.PaymentService;
 import com.weekend.app.property.Property;
+import com.weekend.app.property.PriceService;
 import com.weekend.app.property.PropertyRepository;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -49,6 +50,7 @@ public class BookingService implements PaymentHandler {
     public static final int HALF_REFUND_DAYS = 3;
 
     private final BookingRepository bookings;
+    private final PriceService prices;
     private final AddonRepository addons;
     private final PropertyRepository properties;
     private final AvailabilityRepository availability;
@@ -58,7 +60,9 @@ public class BookingService implements PaymentHandler {
 
     public BookingService(BookingRepository bookings, AddonRepository addons, PropertyRepository properties,
                           AvailabilityRepository availability, PaymentRepository paymentRecords,
-                          @org.springframework.context.annotation.Lazy PaymentService payments, AppProperties props) {
+                          @org.springframework.context.annotation.Lazy PaymentService payments, AppProperties props,
+                          PriceService prices) {
+        this.prices = prices;
         this.bookings = bookings;
         this.addons = addons;
         this.properties = properties;
@@ -83,8 +87,12 @@ public class BookingService implements PaymentHandler {
     public record BookingRequest(@NotNull @Valid QuoteRequest stay, @NotBlank @Size(max = 100) String guestName) {
     }
 
-    public record Quote(int unitPrice, int units, int rent, List<Line> addons, int addonsTotal, int fee, int feeGst,
-                        int total, LocalDate fullRefundUntil, LocalDate halfRefundUntil, boolean available) {
+    /**
+     * rent = the day or night prices plus any extra-guest charge. All of it goes to the host.
+     */
+    public record Quote(List<PriceService.Unit> days, int units, int extraGuests, int extraGuestCharge, int rent,
+                        List<Line> addons, int addonsTotal, int fee, int feeGst, int total,
+                        LocalDate fullRefundUntil, LocalDate halfRefundUntil, boolean available) {
     }
 
     public record Started(String reference, String paymentReference, int amount) {
@@ -311,14 +319,20 @@ public class BookingService implements PaymentHandler {
         if (req.guests() > p.maxGuests()) {
             throw ApiException.badRequest("This farmhouse allows up to " + p.maxGuests() + " guests");
         }
-        Integer unitPrice = req.slotType() == Slot.NIGHT ? p.nightPriceMin() : p.dayUsePriceMin();
-        if (unitPrice == null) {
-            throw ApiException.badRequest(req.slotType() == Slot.NIGHT
+        boolean night = req.slotType() == Slot.NIGHT;
+        if ((night ? p.nightPriceMin() : p.dayUsePriceMin()) == null) {
+            throw ApiException.badRequest(night
                     ? "This farmhouse does not take overnight bookings"
                     : "This farmhouse does not take day-use bookings");
         }
         int units = req.nightsOrOne();
-        int rent = unitPrice * units;
+        List<PriceService.Unit> days = prices.units(p, night, req.startDate(), units);
+        if (days.isEmpty()) {
+            throw ApiException.badRequest("This farmhouse can't be booked that way on those dates");
+        }
+        int extraGuestCharge = PriceService.extraGuestCharge(p, req.guests(), units);
+        int extraGuests = extraGuestCharge == 0 ? 0 : req.guests() - p.baseGuests();
+        int rent = days.stream().mapToInt(PriceService.Unit::price).sum() + extraGuestCharge;
 
         List<Line> lines = new ArrayList<>();
         Set<UUID> seen = new HashSet<>();
@@ -339,7 +353,7 @@ public class BookingService implements PaymentHandler {
         int feeGst = Math.round(fee * pr.gstPercent() / 100f);
         LocalDate end = req.startDate().plusDays(units);
         boolean available = !availability.overlaps(p.id(), req.startDate(), end);
-        return new Quote(unitPrice, units, rent, lines, addonsTotal, fee, feeGst, rent + addonsTotal + fee + feeGst,
+        return new Quote(days, units, extraGuests, extraGuestCharge, rent, lines, addonsTotal, fee, feeGst, rent + addonsTotal + fee + feeGst,
                 req.startDate().minusDays(FULL_REFUND_DAYS), req.startDate().minusDays(HALF_REFUND_DAYS), available);
     }
 

@@ -28,6 +28,10 @@ public record PropertyForm(
         @Positive Integer dayUsePriceMax,
         @Positive Integer nightPriceMin,
         @Positive Integer nightPriceMax,
+        @Positive @Max(2000) Integer baseGuests,
+        @Positive @Max(100000) Integer extraGuestPrice,
+        Boolean instantBook,
+        @Positive @Max(500000) Integer securityDeposit,
         @NotBlank @Size(max = 120) String hostName,
         @NotBlank String hostPhone) {
 
@@ -36,7 +40,12 @@ public record PropertyForm(
         return dayUsePriceMin != null || nightPriceMin != null;
     }
 
-    @AssertTrue(message = "A maximum price needs a minimum price at or below it")
+    @AssertTrue(message = "Give both the guests included in the price and the price per extra guest, or neither")
+    public boolean isExtraGuestsValid() {
+        return (baseGuests == null) == (extraGuestPrice == null) && (baseGuests == null || baseGuests <= maxGuests);
+    }
+
+    @AssertTrue(message = "The weekend price needs a weekday price, and can't be below it")
     public boolean isRangesValid() {
         return validRange(dayUsePriceMin, dayUsePriceMax) && validRange(nightPriceMin, nightPriceMax);
     }

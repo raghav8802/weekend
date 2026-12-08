@@ -9,6 +9,20 @@ export function priceRange(min?: number, max?: number): string | null {
   return max != null && max > min ? `${inr(min)} – ${inr(max)}` : `from ${inr(min)}`
 }
 
+/** Groups a stay's day or night prices into lines such as "₹30,000 × 2 nights · Weekend". */
+export function rentLines(days: { day: string; price: number; label: string }[], night: boolean) {
+  const groups: { price: number; label: string; count: number }[] = []
+  for (const d of days) {
+    const last = groups[groups.length - 1]
+    if (last && last.price === d.price && last.label === d.label) last.count++
+    else groups.push({ price: d.price, label: d.label, count: 1 })
+  }
+  return groups.map((g) => ({
+    text: `${inr(g.price)} × ${g.count} ${night ? (g.count === 1 ? 'night' : 'nights') : 'day'}${g.label ? ` · ${g.label}` : ''}`,
+    amount: g.price * g.count,
+  }))
+}
+
 /** "Day-use from ₹15,000" style line for cards. */
 export function headlinePrice(p: PublicProperty): string {
   if (p.dayUsePriceMin != null) return `Day-use from ${inr(p.dayUsePriceMin)}`

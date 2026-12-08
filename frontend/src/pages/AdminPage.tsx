@@ -6,6 +6,9 @@ import {
   adminBookings,
   adminCheck,
   adminCreate,
+  adminDeleteSpecialPrice,
+  adminSaveSpecialPrice,
+  adminSpecialPrices,
   adminGuests,
   adminLeads,
   adminList,
@@ -26,6 +29,7 @@ import {
   type Revenue,
 } from '../api'
 import { Icon } from '../components/Icon'
+import { SpecialPrices } from '../components/SpecialPrices'
 import { StatusBadge } from './HostPage'
 import { inr, prettyDate, prettyDateTime, slotLabel, todayInIndia } from '../format'
 
@@ -461,6 +465,10 @@ interface Draft {
   dayUsePriceMax: string
   nightPriceMin: string
   nightPriceMax: string
+  baseGuests: string
+  extraGuestPrice: string
+  instantBook: boolean
+  securityDeposit: string
   hostName: string
   hostPhone: string
 }
@@ -486,6 +494,10 @@ function toDraft(p: AdminProperty | null): Draft {
     dayUsePriceMax: str(p?.dayUsePriceMax),
     nightPriceMin: str(p?.nightPriceMin),
     nightPriceMax: str(p?.nightPriceMax),
+    baseGuests: str(p?.baseGuests),
+    extraGuestPrice: str(p?.extraGuestPrice),
+    instantBook: p?.instantBook ?? true,
+    securityDeposit: str(p?.securityDeposit),
     hostName: p?.hostName ?? '',
     hostPhone: p ? `+${p.hostPhone}` : '',
   }
@@ -509,6 +521,10 @@ function fromDraft(d: Draft): PropertyForm {
     dayUsePriceMax: num(d.dayUsePriceMax),
     nightPriceMin: num(d.nightPriceMin),
     nightPriceMax: num(d.nightPriceMax),
+    baseGuests: num(d.baseGuests),
+    extraGuestPrice: num(d.extraGuestPrice),
+    instantBook: d.instantBook,
+    securityDeposit: num(d.securityDeposit),
     hostName: d.hostName,
     hostPhone: d.hostPhone,
   }
@@ -526,6 +542,11 @@ function PropertyEditor({
   onAuthError: () => void
 }) {
   const [draft, setDraft] = useState<Draft>(() => toDraft(existing))
+  const existingId = existing?.id
+  const loadSpecials = useCallback(
+    () => (existingId ? adminSpecialPrices(auth, existingId) : Promise.resolve([])),
+    [auth, existingId],
+  )
   const [error, setError] = useState<string | null>(null)
   const [fields, setFields] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
@@ -598,16 +619,38 @@ function PropertyEditor({
       </fieldset>
 
       <fieldset>
-        <legend>Prices in ₹ (give at least one)</legend>
+        <legend>Prices in ₹ (give day-use, night or both)</legend>
+        <p className="muted small">Weekend = Saturday and Sunday for day-use, Friday and Saturday for nights. Leave the weekend price empty if it’s the same.</p>
         <div className="two">
-          {field('dayUsePriceMin', 'Day-use from', { type: 'number', min: 1 })}
-          {field('dayUsePriceMax', 'Day-use up to', { type: 'number', min: 1 })}
+          {field('dayUsePriceMin', 'Day-use, weekday', { type: 'number', min: 1 })}
+          {field('dayUsePriceMax', 'Day-use, weekend', { type: 'number', min: 1 })}
         </div>
         <div className="two">
-          {field('nightPriceMin', 'Night from', { type: 'number', min: 1 })}
-          {field('nightPriceMax', 'Night up to', { type: 'number', min: 1 })}
+          {field('nightPriceMin', 'Night, weekday', { type: 'number', min: 1 })}
+          {field('nightPriceMax', 'Night, weekend', { type: 'number', min: 1 })}
         </div>
+        <div className="two">
+          {field('baseGuests', 'Guests included in the price (optional)', { type: 'number', min: 1 })}
+          {field('extraGuestPrice', 'Price per extra guest, per day or night', { type: 'number', min: 1 })}
+        </div>
+        {field('securityDeposit', 'Refundable security deposit (optional)', { type: 'number', min: 1 })}
+        <label className="check">
+          <input type="checkbox" checked={draft.instantBook} onChange={set('instantBook')} /> Instant booking (guests book without waiting for the host). Untick if the host must accept each booking first.
+        </label>
       </fieldset>
+
+      {existing && (
+        <fieldset>
+          <legend>Special-date prices</legend>
+          <SpecialPrices
+            dayUse={existing.dayUsePriceMin != null}
+            night={existing.nightPriceMin != null}
+            load={loadSpecials}
+            save={(sp) => adminSaveSpecialPrice(auth, existing.id, sp)}
+            remove={(day) => adminDeleteSpecialPrice(auth, existing.id, day)}
+          />
+        </fieldset>
+      )}
 
       <fieldset>
         <legend>Who answers enquiries</legend>

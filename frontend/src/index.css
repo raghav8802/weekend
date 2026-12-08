@@ -2767,3 +2767,29 @@ body.modal-open {
 .table-wrap + .muted {
   margin-top: 12px;
 }
+
+/* Special-date prices */
+.special-prices {
+  display: grid;
+  gap: 14px;
+}
+
+.special-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.special-list li {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr auto;
+  gap: 12px;
+  align-items: center;
+}
+
+@media (max-width: 720px) {
+  .special-list li {
+    grid-template-columns: 1fr auto;
+  }
+}

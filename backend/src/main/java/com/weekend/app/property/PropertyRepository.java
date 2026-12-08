@@ -109,12 +109,12 @@ public class PropertyRepository {
         jdbc.sql("""
                 INSERT INTO properties (id, slug, name, area, address, latitude, longitude, description,
                     house_rules, max_guests, bedrooms, has_pool, amenities, photo_urls, day_use_price_min,
-                    day_use_price_max, night_price_min, night_price_max, host_name, host_phone, host_token, status,
-                    plan, plan_until, is_demo)
+                    day_use_price_max, night_price_min, night_price_max, base_guests, extra_guest_price, instant_book,
+                    security_deposit, host_name, host_phone, host_token, status, plan, plan_until, is_demo)
                 VALUES (:id, :slug, :name, :area, :address, :latitude, :longitude, :description, :houseRules,
                     :maxGuests, :bedrooms, :hasPool, CAST(:amenities AS text[]), CAST(:photoUrls AS text[]),
-                    :dayUsePriceMin, :dayUsePriceMax, :nightPriceMin, :nightPriceMax, :hostName, :hostPhone,
-                    :hostToken, :status, :plan, :planUntil, :demo)
+                    :dayUsePriceMin, :dayUsePriceMax, :nightPriceMin, :nightPriceMax, :baseGuests, :extraGuestPrice,
+                    :instantBook, :securityDeposit, :hostName, :hostPhone, :hostToken, :status, :plan, :planUntil, :demo)
                 """)
                 .params(detailParams(p))
                 .param("id", p.id())
@@ -135,6 +135,8 @@ public class PropertyRepository {
                     amenities = CAST(:amenities AS text[]), photo_urls = CAST(:photoUrls AS text[]),
                     day_use_price_min = :dayUsePriceMin, day_use_price_max = :dayUsePriceMax,
                     night_price_min = :nightPriceMin, night_price_max = :nightPriceMax,
+                    base_guests = :baseGuests, extra_guest_price = :extraGuestPrice, instant_book = :instantBook,
+                    security_deposit = :securityDeposit,
                     host_name = :hostName, host_phone = :hostPhone, updated_at = now()
                 WHERE id = :id
                 """)
@@ -178,6 +180,10 @@ public class PropertyRepository {
         m.put("dayUsePriceMax", p.dayUsePriceMax());
         m.put("nightPriceMin", p.nightPriceMin());
         m.put("nightPriceMax", p.nightPriceMax());
+        m.put("baseGuests", p.baseGuests());
+        m.put("extraGuestPrice", p.extraGuestPrice());
+        m.put("instantBook", p.instantBook());
+        m.put("securityDeposit", p.securityDeposit());
         m.put("hostName", p.hostName());
         m.put("hostPhone", p.hostPhone());
         return m;
@@ -203,6 +209,10 @@ public class PropertyRepository {
                 (Integer) rs.getObject("day_use_price_max"),
                 (Integer) rs.getObject("night_price_min"),
                 (Integer) rs.getObject("night_price_max"),
+                (Integer) rs.getObject("base_guests"),
+                (Integer) rs.getObject("extra_guest_price"),
+                rs.getBoolean("instant_book"),
+                (Integer) rs.getObject("security_deposit"),
                 rs.getString("host_name"),
                 rs.getString("host_phone"),
                 rs.getString("host_token"),

@@ -74,6 +74,7 @@ public class PropertyService {
         return new Property(p.id(), p.slug(), p.name(), p.area(), p.address(), p.latitude(), p.longitude(),
                 p.description(), p.houseRules(), p.maxGuests(), p.bedrooms(), p.hasPool(), p.amenities(),
                 p.photoUrls(), p.dayUsePriceMin(), p.dayUsePriceMax(), p.nightPriceMin(), p.nightPriceMax(),
+                p.baseGuests(), p.extraGuestPrice(), p.instantBook(), p.securityDeposit(),
                 p.hostName(), p.hostPhone(), p.hostToken(), p.status(), p.verifiedAt(), p.createdAt(),
                 p.updatedAt(), plan, until, p.boostedUntil(), p.demo());
     }
@@ -93,7 +94,8 @@ public class PropertyService {
         return new Property(id, slug, f.name().trim(), f.area().trim(), f.address().trim(), f.latitude(),
                 f.longitude(), nullToEmpty(f.description()), nullToEmpty(f.houseRules()), f.maxGuests(),
                 f.bedrooms(), f.hasPool(), clean(f.amenities()), clean(f.photoUrls()), f.dayUsePriceMin(),
-                f.dayUsePriceMax(), f.nightPriceMin(), f.nightPriceMax(), f.hostName().trim(), phone, token,
+                f.dayUsePriceMax(), f.nightPriceMin(), f.nightPriceMax(), f.baseGuests(), f.extraGuestPrice(),
+                f.instantBook() == null || f.instantBook(), f.securityDeposit(), f.hostName().trim(), phone, token,
                 status, null, null, null, Plan.NONE, null, null, false);
     }
 

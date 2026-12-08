@@ -25,11 +25,38 @@ public class AdminPropertyController {
     private final PropertyService service;
     private final PropertyRepository properties;
     private final LeadRepository leads;
+    private final PriceService prices;
 
-    public AdminPropertyController(PropertyService service, PropertyRepository properties, LeadRepository leads) {
+    public AdminPropertyController(PropertyService service, PropertyRepository properties, LeadRepository leads,
+                                   PriceService prices) {
         this.service = service;
         this.properties = properties;
         this.leads = leads;
+        this.prices = prices;
+    }
+
+    @GetMapping("/properties/{id}/special-prices")
+    public List<SpecialPrice> specialPrices(@PathVariable UUID id) {
+        return prices.upcomingSpecials(service.get(id).id(), today());
+    }
+
+    @PutMapping("/properties/{id}/special-prices")
+    public List<SpecialPrice> saveSpecialPrice(@PathVariable UUID id,
+                                               @Valid @RequestBody PriceService.SpecialPriceForm form) {
+        Property p = service.get(id);
+        prices.saveSpecial(p, form, today());
+        return prices.upcomingSpecials(p.id(), today());
+    }
+
+    @org.springframework.web.bind.annotation.DeleteMapping("/properties/{id}/special-prices/{day}")
+    public List<SpecialPrice> deleteSpecialPrice(@PathVariable UUID id, @PathVariable java.time.LocalDate day) {
+        Property p = service.get(id);
+        prices.deleteSpecial(p.id(), day);
+        return prices.upcomingSpecials(p.id(), today());
+    }
+
+    private static java.time.LocalDate today() {
+        return java.time.LocalDate.now(com.weekend.app.lead.LeadService.INDIA);
     }
 
     public record StatusChange(@NotNull PropertyStatus status) {

@@ -20,6 +20,11 @@ export interface PublicProperty {
   dayUsePriceMax?: number
   nightPriceMin?: number
   nightPriceMax?: number
+  /** The price covers up to this many guests; each extra guest costs extraGuestPrice per day or night. */
+  baseGuests?: number
+  extraGuestPrice?: number
+  instantBook: boolean
+  securityDeposit?: number
   hostFirstName: string
   verified: boolean
   featured: boolean
@@ -125,9 +130,31 @@ export interface BookingLine {
   amount: number
 }
 
+export interface RentUnit {
+  day: string
+  price: number
+  label: string
+}
+
+export interface DayRate {
+  day: string
+  dayUse?: number
+  night?: number
+  label: string
+}
+
+export interface SpecialPrice {
+  day: string
+  label: string
+  dayUsePrice?: number
+  nightPrice?: number
+}
+
 export interface Quote {
-  unitPrice: number
+  days: RentUnit[]
   units: number
+  extraGuests: number
+  extraGuestCharge: number
   rent: number
   addons: BookingLine[]
   addonsTotal: number
@@ -405,6 +432,8 @@ export const createLead = (slug: string, body: LeadRequest) =>
   request<LeadResponse>(`/api/properties/${encodeURIComponent(slug)}/leads`, post(body))
 
 export const getAddons = (slug: string) => request<Addon[]>(`/api/properties/${encodeURIComponent(slug)}/addons`)
+export const getPrices = (slug: string, from: string, to: string) =>
+  request<DayRate[]>(`/api/properties/${encodeURIComponent(slug)}/prices?from=${from}&to=${to}`)
 export const getQuote = (slug: string, body: QuoteRequest) =>
   request<Quote>(`/api/properties/${encodeURIComponent(slug)}/quote`, post(body))
 export const startBooking = (slug: string, guestName: string, stay: QuoteRequest) =>
@@ -468,6 +497,11 @@ export const updateAddon = (token: string, id: string, a: Omit<Addon, 'id'>) =>
   request<Addon>(`${hostPath(token)}/addons/${id}`, { method: 'PUT', body: JSON.stringify(a) })
 export const deleteAddon = (token: string, id: string) =>
   request<void>(`${hostPath(token)}/addons/${id}`, { method: 'DELETE' })
+export const hostSpecialPrices = (token: string) => request<SpecialPrice[]>(`${hostPath(token)}/special-prices`)
+export const hostSaveSpecialPrice = (token: string, sp: SpecialPrice) =>
+  request<SpecialPrice[]>(`${hostPath(token)}/special-prices`, { method: 'PUT', body: JSON.stringify(sp) })
+export const hostDeleteSpecialPrice = (token: string, day: string) =>
+  request<SpecialPrice[]>(`${hostPath(token)}/special-prices/${day}`, { method: 'DELETE' })
 export const buyHostPlan = (token: string, plan: 'MONTHLY' | 'YEARLY') =>
   request<Checkout>(`${hostPath(token)}/plan`, post({ plan }))
 export const buyBoost = (token: string, weeks: number) => request<Checkout>(`${hostPath(token)}/boost`, post({ weeks }))
@@ -486,6 +520,12 @@ export const adminSetStatus = (auth: string, id: string, status: PropertyStatus)
   request<AdminProperty>(`/api/admin/properties/${id}/status`, post({ status }), auth)
 export const adminRotateLink = (auth: string, id: string) =>
   request<AdminProperty>(`/api/admin/properties/${id}/rotate-host-link`, { method: 'POST' }, auth)
+export const adminSpecialPrices = (auth: string, id: string) =>
+  request<SpecialPrice[]>(`/api/admin/properties/${id}/special-prices`, {}, auth)
+export const adminSaveSpecialPrice = (auth: string, id: string, sp: SpecialPrice) =>
+  request<SpecialPrice[]>(`/api/admin/properties/${id}/special-prices`, { method: 'PUT', body: JSON.stringify(sp) }, auth)
+export const adminDeleteSpecialPrice = (auth: string, id: string, day: string) =>
+  request<SpecialPrice[]>(`/api/admin/properties/${id}/special-prices/${day}`, { method: 'DELETE' }, auth)
 export const adminLeads = (auth: string) => request<Lead[]>('/api/admin/leads', {}, auth)
 export const adminBookings = (auth: string) => request<Booking[]>('/api/admin/bookings', {}, auth)
 export const adminRefund = (auth: string, ref: string, reason: string) =>

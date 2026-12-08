@@ -18,6 +18,10 @@ public record PublicProperty(
         Integer dayUsePriceMax,
         Integer nightPriceMin,
         Integer nightPriceMax,
+        Integer baseGuests,
+        Integer extraGuestPrice,
+        boolean instantBook,
+        Integer securityDeposit,
         String hostFirstName,
         boolean verified,
         boolean featured,
@@ -27,6 +31,7 @@ public record PublicProperty(
         return new PublicProperty(p.slug(), p.name(), p.area(), p.description(), p.houseRules(),
                 p.maxGuests(), p.bedrooms(), p.hasPool(), p.amenities(), p.photoUrls(),
                 p.dayUsePriceMin(), p.dayUsePriceMax(), p.nightPriceMin(), p.nightPriceMax(),
+                p.baseGuests(), p.extraGuestPrice(), p.instantBook(), p.securityDeposit(),
                 p.hostFirstName(), p.verifiedAt() != null, p.isFeatured(), p.demo());
     }
 }

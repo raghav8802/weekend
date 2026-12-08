@@ -63,10 +63,13 @@ public class HostController {
     private final PaymentService payments;
     private final PaymentRepository paymentRecords;
     private final AppProperties props;
+    private final com.weekend.app.property.PriceService prices;
 
     public HostController(PropertyRepository properties, LeadRepository leads, AvailabilityRepository availability,
                           AddonRepository addons, BookingService bookings, PaymentService payments,
-                          PaymentRepository paymentRecords, AppProperties props) {
+                          PaymentRepository paymentRecords, AppProperties props,
+                          com.weekend.app.property.PriceService prices) {
+        this.prices = prices;
         this.properties = properties;
         this.leads = leads;
         this.availability = availability;
@@ -172,6 +175,30 @@ public class HostController {
         return new HostView(PublicProperty.from(p), p.status().name(), new LeadSummary(all.size(), booked, recent),
                 all, blocks, plan, addons.forProperty(p.id(), false), hostBookings,
                 new Earnings(confirmedOrDone, upcoming, pending, paid), billing);
+    }
+
+    // ---------- Special-date prices ----------
+
+    @GetMapping("/special-prices")
+    public List<com.weekend.app.property.SpecialPrice> specialPrices(@PathVariable String token) {
+        return prices.upcomingSpecials(host(token).id(), LocalDate.now(LeadService.INDIA));
+    }
+
+    @PutMapping("/special-prices")
+    public List<com.weekend.app.property.SpecialPrice> saveSpecialPrice(
+            @PathVariable String token, @Valid @RequestBody com.weekend.app.property.PriceService.SpecialPriceForm form) {
+        Property p = host(token);
+        LocalDate today = LocalDate.now(LeadService.INDIA);
+        prices.saveSpecial(p, form, today);
+        return prices.upcomingSpecials(p.id(), today);
+    }
+
+    @DeleteMapping("/special-prices/{day}")
+    public List<com.weekend.app.property.SpecialPrice> deleteSpecialPrice(@PathVariable String token,
+                                                                          @PathVariable LocalDate day) {
+        Property p = host(token);
+        prices.deleteSpecial(p.id(), day);
+        return prices.upcomingSpecials(p.id(), LocalDate.now(LeadService.INDIA));
     }
 
     // ---------- Add-ons ----------

@@ -25,6 +25,10 @@ public record Property(
         Integer dayUsePriceMax,
         Integer nightPriceMin,
         Integer nightPriceMax,
+        Integer baseGuests,
+        Integer extraGuestPrice,
+        boolean instantBook,
+        Integer securityDeposit,
         String hostName,
         String hostPhone,
         String hostToken,
@@ -44,6 +48,13 @@ public record Property(
 
     public boolean isFeatured() {
         return boostedUntil != null && boostedUntil.isAfter(OffsetDateTime.now());
+    }
+
+    /** Weekend: Saturday or Sunday for day-use, Friday or Saturday for a night. */
+    public static boolean isWeekend(java.time.LocalDate day, boolean night) {
+        java.time.DayOfWeek d = day.getDayOfWeek();
+        return night ? d == java.time.DayOfWeek.FRIDAY || d == java.time.DayOfWeek.SATURDAY
+                : d == java.time.DayOfWeek.SATURDAY || d == java.time.DayOfWeek.SUNDAY;
     }
 
     public String hostFirstName() {
