@@ -424,9 +424,13 @@ function BookForm({ property, blocked, initialDate, initialGuests }: FormProps) 
       {clash && <p className="alert alert-warn">{prettyDate(clash)} is already booked. Try another date.</p>}
       {error && <p className="alert alert-error">{error}</p>}
       <button type="button" className="btn btn-brand btn-block btn-lg" disabled={clash !== null} onClick={next}>
-        Reserve
+        {property.instantBook ? 'Reserve' : 'Request to book'}
       </button>
-      <p className="muted small center">You won’t be charged yet. Add DJ, catering and more on the next step.</p>
+      <p className="muted small center">
+        {property.instantBook
+          ? 'You won’t be charged yet. Add DJ, catering and more on the next step.'
+          : 'The host confirms within 24 hours. You pay only once they accept.'}
+      </p>
       {shown && pr && (
         <dl className="mini-bill">
           {rentLines(shown.days, slot === 'NIGHT').map((l) => (

@@ -13,6 +13,7 @@ import {
   adminLeads,
   adminList,
   adminPayoutPaid,
+  adminSettleDeposit,
   adminRefund,
   adminRevenue,
   adminRefundDone,
@@ -296,6 +297,13 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
                     {inr(b.total ?? 0)}
                     <div className="muted small">fee {inr((b.fee ?? 0) + (b.feeGst ?? 0))}{b.addonCommission ? ` · add-on cut ${inr(b.addonCommission)}` : ''}</div>
                     {b.refundAmount > 0 && <div className="small text-error">refunded {inr(b.refundAmount)}</div>}
+                    {b.payPlan === 'PART' && <div className="muted small">part paid · {b.balanceDue > 0 ? `${inr(b.balanceDue)} due ${prettyDate(b.balanceDueOn!)}` : 'balance paid'}</div>}
+                    {b.deposit > 0 && (
+                      <div className={`small ${b.depositStatus === 'CLAIMED' ? 'text-error' : 'muted'}`}>
+                        deposit {inr(b.deposit)} {b.depositStatus.toLowerCase()}
+                        {b.depositStatus === 'CLAIMED' && ` · host asks ${inr(b.depositKept)}: “${b.depositClaim}”`}
+                      </div>
+                    )}
                   </td>
                   <td>{inr(b.payoutAmount)}<div className="muted small">{b.payoutStatus?.toLowerCase()}</div></td>
                   <td>
@@ -303,6 +311,23 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
                       {b.payoutStatus === 'PENDING' && (
                         <button type="button" className="btn btn-sm btn-dark" onClick={() => act(() => adminPayoutPaid(auth, b.reference), `Payout for ${b.reference} marked paid.`)}>
                           Mark paid out
+                        </button>
+                      )}
+                      {(b.depositStatus === 'HELD' || b.depositStatus === 'CLAIMED') && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline"
+                          onClick={() => {
+                            const keep = window.prompt(
+                              `Settle the ${inr(b.deposit)} deposit. How much goes to the host for damage? The rest is refunded to the guest.`,
+                              String(b.depositStatus === 'CLAIMED' ? b.depositKept : 0),
+                            )
+                            if (keep !== null && keep.trim() !== '' && !Number.isNaN(Number(keep))) {
+                              act(() => adminSettleDeposit(auth, b.reference, Number(keep)), `Deposit for ${b.reference} settled.`)
+                            }
+                          }}
+                        >
+                          Settle deposit
                         </button>
                       )}
                       {b.status === 'CONFIRMED' && b.payoutStatus !== 'PAID' && (
@@ -321,7 +346,7 @@ function Dashboard({ auth, onLogout }: { auth: string; onLogout: () => void }) {
                   </td>
                 </tr>
               ))}
-              {bookings.length === 0 && <tr><td colSpan={6} className="muted">{loaded ? 'No paid bookings yet.' : 'Loading…'}</td></tr>}
+              {bookings.length === 0 && <tr><td colSpan={6} className="muted">{loaded ? 'No bookings yet.' : 'Loading…'}</td></tr>}
             </tbody>
           </table>
         </div>

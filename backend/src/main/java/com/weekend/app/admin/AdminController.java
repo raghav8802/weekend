@@ -102,6 +102,15 @@ public class AdminController {
         return bookings.refundInFull(reference, r == null ? null : r.reason());
     }
 
+    public record DepositDecision(@jakarta.validation.constraints.Min(0) int keep) {
+    }
+
+    /** Settle a deposit: keep goes to the host, the rest back to the guest. */
+    @PostMapping("/bookings/{reference}/deposit")
+    public BookingView settleDeposit(@PathVariable String reference, @Valid @RequestBody DepositDecision d) {
+        return bookings.settleDeposit(reference, d.keep());
+    }
+
     @PostMapping("/bookings/{reference}/payout-paid")
     public BookingView payoutPaid(@PathVariable String reference) {
         return bookings.markPayoutPaid(reference);

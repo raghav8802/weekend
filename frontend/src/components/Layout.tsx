@@ -71,7 +71,7 @@ export function Layout() {
   const team = pathname.startsWith('/admin')
   const hostPage = pathname.startsWith('/host/')
   const staff = team || hostPage
-  const demo = config?.demo.seed || config?.demo.payments
+  const demo = config?.demo.payments
 
   useEffect(() => {
     window.scrollTo(0, 0)

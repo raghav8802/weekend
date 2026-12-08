@@ -37,6 +37,11 @@ export function BookPage() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [startedRef, setStartedRef] = useState<string | null>(null)
+  const [note, setNote] = useState('')
+  const [payPart, setPayPart] = useState(false)
+  const request = quote ? !quote.instantBook : false
+  const part = payPart && quote?.advanceAmount != null
+  const dueNow = quote ? (part ? quote.advanceAmount! : quote.total) : 0
 
   useEffect(() => {
     getProperty(slug).then(setProperty).catch((e: Error) => setError(e.message))
@@ -84,14 +89,18 @@ export function BookPage() {
       const selected = Object.entries(chosen).map(([addonId, quantity]) => ({ addonId, quantity }))
       const started = startedRef
         ? await retryBookingPayment(startedRef)
-        : await startBooking(slug, who, {
-            slotType: slot,
-            startDate: date,
-            nights: slot === 'NIGHT' ? nights : undefined,
-            guests,
-            addons: selected,
-          })
+        : await startBooking(
+            slug,
+            who,
+            { slotType: slot, startDate: date, nights: slot === 'NIGHT' ? nights : undefined, guests, addons: selected },
+            note.trim() || undefined,
+            part,
+          )
       setStartedRef(started.reference)
+      if (started.requested || !started.paymentReference) {
+        navigate(`/bookings/${started.reference}?new=1`)
+        return
+      }
       const paid = await pay({
         paymentReference: started.paymentReference,
         amount: started.amount,
@@ -120,7 +129,12 @@ export function BookPage() {
       <Link to={`/farmhouse/${slug}`} className="back">
         <Icon name="left" size={16} /> Back
       </Link>
-      <h1>Confirm and pay</h1>
+      <h1>{request ? 'Request to book' : 'Confirm and pay'}</h1>
+      {request && (
+        <p className="alert alert-info">
+          <Icon name="info" size={16} /> This host confirms each booking. Send your request now: they reply within 24 hours, and you pay only once they accept.
+        </p>
+      )}
       <div className="book-grid">
         <div className="book-main">
           <section className="panel">
@@ -182,12 +196,46 @@ export function BookPage() {
               <span>Booking name</span>
               <input value={name} placeholder={me?.name ?? 'Full name'} maxLength={100} onChange={(e) => setName(e.target.value)} autoComplete="name" />
             </label>
+            <label className="field">
+              <span>Message to the host <span className="muted">(optional)</span></span>
+              <textarea
+                rows={3}
+                maxLength={500}
+                value={note}
+                placeholder="What's the occasion? Arrival time, food preferences, anything they should know."
+                onChange={(e) => setNote(e.target.value)}
+              />
+            </label>
             {me ? (
               <p className="muted small">Booking details go to +{me.phone}.</p>
             ) : (
               <p className="muted small">You’ll log in with your mobile number when you pay.</p>
             )}
           </section>
+
+          {quote?.advanceAmount != null && (
+            <section className="panel">
+              <h2>How do you want to pay?</h2>
+              <div className="pay-options" role="radiogroup">
+                <label className={!payPart ? 'on' : ''}>
+                  <input type="radio" name="plan" checked={!payPart} onChange={() => setPayPart(false)} />
+                  <span>
+                    <strong>Pay in full</strong>
+                    <span className="muted small">{inr(quote.total)} now, nothing later</span>
+                  </span>
+                </label>
+                <label className={payPart ? 'on' : ''}>
+                  <input type="radio" name="plan" checked={payPart} onChange={() => setPayPart(true)} />
+                  <span>
+                    <strong>Pay part now, the rest later</strong>
+                    <span className="muted small">
+                      {inr(quote.advanceAmount)} now, {inr(quote.total - quote.advanceAmount)} by {prettyDate(quote.balanceDueOn!)}. We remind you on WhatsApp. If it isn’t paid by then, the booking is cancelled under the policy below.
+                    </span>
+                  </span>
+                </label>
+              </div>
+            </section>
+          )}
 
           <section className="panel">
             <h2>Cancellation policy</h2>
@@ -197,6 +245,7 @@ export function BookPage() {
                 <li><strong>Until {prettyDate(quote.halfRefundUntil)}</strong><span>Half the rent back, add-ons in full</span></li>
                 <li><strong>After that</strong><span>Add-ons refunded, rent is not</span></li>
                 <li><strong>If the host cancels</strong><span>Everything back, fee included</span></li>
+                {quote.deposit > 0 && <li><strong>Security deposit</strong><span>Always refunded if you cancel</span></li>}
               </ul>
             )}
             <label className="check">
@@ -238,14 +287,30 @@ export function BookPage() {
                 <dd>{inr(quote.fee)}</dd>
               </div>
               <div><dt>GST on fee (18%)</dt><dd>{inr(quote.feeGst)}</dd></div>
+              {quote.deposit > 0 && (
+                <div>
+                  <dt>
+                    Security deposit
+                    <span className="muted small"> refundable, back 2 days after your stay</span>
+                  </dt>
+                  <dd>{inr(quote.deposit)}</dd>
+                </div>
+              )}
               <div className="total"><dt>Total</dt><dd>{inr(quote.total)}</dd></div>
+              {part && (
+                <>
+                  <div className="due-now"><dt>Pay now</dt><dd>{inr(dueNow)}</dd></div>
+                  <div><dt>Pay by {prettyDate(quote.balanceDueOn!)}</dt><dd>{inr(quote.total - dueNow)}</dd></div>
+                </>
+              )}
             </dl>
           ) : (
             <p className="muted">Working out the price…</p>
           )}
           {error && <p className="alert alert-error">{error}</p>}
           <button type="button" className="btn btn-brand btn-block btn-lg" disabled={busy || !quote || !quote.available} onClick={payNow}>
-            <Icon name="lock" size={18} /> {busy ? 'Starting…' : quote ? `Pay ${inr(quote.total)}` : 'Pay'}
+            {request ? <Icon name="chat" size={18} /> : <Icon name="lock" size={18} />}{' '}
+            {busy ? 'Starting…' : request ? 'Send request' : quote ? `Pay ${inr(dueNow)}` : 'Pay'}
           </button>
           <ul className="guarantee">
             <li><Icon name="shield" size={16} /> Money back if the farmhouse isn’t as listed</li>

@@ -45,9 +45,10 @@ app:
     founding-slots: 50
   # Demo mode. Turn all three off before real guests use the site (see README).
   demo:
-    seed: ${DEMO_DATA:true}
-    otp-on-screen: ${DEMO_OTP:true}
-    payments: ${DEMO_PAYMENTS:true}
+    # Test helpers for local and staging only. Production must leave both off (the app refuses to start
+    # with them on when APP_ENV=production).
+    otp-on-screen: ${DEMO_OTP:false}
+    payments: ${DEMO_PAYMENTS:false}
 
 # Outside services. Each stays off until its keys are set (see README, "Going live").
 integrations:

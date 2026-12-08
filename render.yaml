@@ -19,10 +19,8 @@ services:
         value: admin
       - key: BRAND_NAME
         value: Weekend
-      # Demo mode: sample farmhouses, on-screen login codes, test payments.
-      # Set all three to "false" once SMS and Razorpay are connected (see README, "Before real guests use it").
-      - key: DEMO_DATA
-        value: "true"
+      # Test mode: on-screen login codes and test payments.
+      # Set both to "false" once SMS and Razorpay are connected (see README, "Going live").
       - key: DEMO_OTP
         value: "true"
       - key: DEMO_PAYMENTS

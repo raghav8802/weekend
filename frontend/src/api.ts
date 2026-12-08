@@ -119,7 +119,7 @@ export interface Addon {
 }
 
 export type BookingSlot = 'DAY_USE' | 'NIGHT'
-export type BookingStatus = 'PENDING_PAYMENT' | 'CONFIRMED' | 'CANCELLED'
+export type BookingStatus = 'REQUESTED' | 'DECLINED' | 'PENDING_PAYMENT' | 'CONFIRMED' | 'CANCELLED'
 
 export interface BookingLine {
   addonId: string
@@ -160,10 +160,15 @@ export interface Quote {
   addonsTotal: number
   fee: number
   feeGst: number
+  deposit: number
   total: number
   fullRefundUntil: string
   halfRefundUntil: string
   available: boolean
+  instantBook: boolean
+  /** Fee + 30% of the stay, when the stay is far enough away to pay the rest later. */
+  advanceAmount?: number
+  balanceDueOn?: string
 }
 
 export interface QuoteRequest {
@@ -206,13 +211,27 @@ export interface Booking {
   refundIfCancelledNow?: number
   fullRefundUntil: string
   halfRefundUntil: string
+  pendingPayment?: 'retry' | 'balance'
   createdAt: string
+  deposit: number
+  depositStatus: 'NONE' | 'HELD' | 'CLAIMED' | 'RETURNED' | 'KEPT'
+  depositKept: number
+  depositClaim?: string
+  payPlan: 'FULL' | 'PART'
+  amountPaid: number
+  balanceDue: number
+  balanceDueOn?: string
+  requestExpiresAt?: string
+  guestNote?: string
+  canClaimDeposit: boolean
 }
 
 export interface Started {
   reference: string
-  paymentReference: string
+  /** Missing for a request: nothing to pay until the host accepts. */
+  paymentReference?: string
   amount: number
+  requested: boolean
 }
 
 export interface Checkout {
@@ -304,7 +323,7 @@ export interface Pricing {
 export interface SiteConfig {
   brandName: string
   pricing: Pricing
-  demo: { seed: boolean; otpOnScreen: boolean; payments: boolean }
+  demo: { otpOnScreen: boolean; payments: boolean }
   services: {
     turnstileSiteKey?: string
     /** Set when real Razorpay payments are on. */
@@ -471,8 +490,8 @@ export const getPrices = (slug: string, from: string, to: string) =>
   request<DayRate[]>(`/api/properties/${encodeURIComponent(slug)}/prices?from=${from}&to=${to}`)
 export const getQuote = (slug: string, body: QuoteRequest) =>
   request<Quote>(`/api/properties/${encodeURIComponent(slug)}/quote`, post(body))
-export const startBooking = (slug: string, guestName: string, stay: QuoteRequest) =>
-  request<Started>(`/api/properties/${encodeURIComponent(slug)}/bookings`, post({ guestName, stay }))
+export const startBooking = (slug: string, guestName: string, stay: QuoteRequest, note?: string, payPart?: boolean) =>
+  request<Started>(`/api/properties/${encodeURIComponent(slug)}/bookings`, post({ guestName, stay, note, payPart }))
 export const getBooking = (ref: string) => request<Booking>(`/api/bookings/${encodeURIComponent(ref)}`)
 export const retryBookingPayment = (ref: string) =>
   request<Started>(`/api/bookings/${encodeURIComponent(ref)}/pay`, { method: 'POST' })
@@ -552,6 +571,12 @@ export const hostDeleteSpecialPrice = (token: string, day: string) =>
 export const buyHostPlan = (token: string, plan: 'MONTHLY' | 'YEARLY') =>
   request<Checkout>(`${hostPath(token)}/plan`, post({ plan }))
 export const buyBoost = (token: string, weeks: number) => request<Checkout>(`${hostPath(token)}/boost`, post({ weeks }))
+export const hostAcceptBooking = (token: string, ref: string) =>
+  request<Booking>(`${hostPath(token)}/bookings/${encodeURIComponent(ref)}/accept`, post({}))
+export const hostDeclineBooking = (token: string, ref: string, reason: string) =>
+  request<Booking>(`${hostPath(token)}/bookings/${encodeURIComponent(ref)}/decline`, post({ reason }))
+export const hostClaimDeposit = (token: string, ref: string, amount: number, reason: string) =>
+  request<Booking>(`${hostPath(token)}/bookings/${encodeURIComponent(ref)}/deposit-claim`, post({ amount, reason }))
 export const hostCancelBooking = (token: string, ref: string, reason: string) =>
   request<Booking>(`${hostPath(token)}/bookings/${encodeURIComponent(ref)}/cancel`, post({ reason }))
 
@@ -577,6 +602,8 @@ export const adminLeads = (auth: string) => request<Lead[]>('/api/admin/leads', 
 export const adminBookings = (auth: string) => request<Booking[]>('/api/admin/bookings', {}, auth)
 export const adminRefund = (auth: string, ref: string, reason: string) =>
   request<Booking>(`/api/admin/bookings/${encodeURIComponent(ref)}/refund`, post({ reason }), auth)
+export const adminSettleDeposit = (auth: string, ref: string, keep: number) =>
+  request<Booking>(`/api/admin/bookings/${encodeURIComponent(ref)}/deposit`, post({ keep }), auth)
 export const adminPayoutPaid = (auth: string, ref: string) =>
   request<Booking>(`/api/admin/bookings/${encodeURIComponent(ref)}/payout-paid`, { method: 'POST' }, auth)
 export const adminGuests = (auth: string) => request<GuestSummary[]>('/api/admin/guests', {}, auth)

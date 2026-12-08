@@ -31,9 +31,11 @@ public class DailyJobs {
     private final BookingMessages bookingMessages;
     private final Notifier notifier;
     private final Environment env;
+    private final com.weekend.app.booking.BookingService bookingService;
 
     public DailyJobs(BookingRepository bookings, PropertyRepository properties, BookingMessages bookingMessages,
-                     Notifier notifier, Environment env) {
+                     Notifier notifier, Environment env, com.weekend.app.booking.BookingService bookingService) {
+        this.bookingService = bookingService;
         this.bookings = bookings;
         this.properties = properties;
         this.bookingMessages = bookingMessages;
@@ -44,7 +46,17 @@ public class DailyJobs {
     @Scheduled(cron = "0 0 10 * * *", zone = "Asia/Kolkata")
     public void morning() {
         if (env.getProperty("app.jobs.enabled", Boolean.class, true)) {
-            sendReminders(LocalDate.now(LeadService.INDIA));
+            LocalDate today = LocalDate.now(LeadService.INDIA);
+            sendReminders(today);
+            log.info("Daily booking jobs: {}", bookingService.runTimedJobs(today, java.time.OffsetDateTime.now(), true));
+        }
+    }
+
+    /** Requests the host didn't answer and accepted requests never paid for. */
+    @Scheduled(fixedDelayString = "${app.jobs.requests-delay-ms:300000}", initialDelay = 90000)
+    public void frequent() {
+        if (env.getProperty("app.jobs.enabled", Boolean.class, true)) {
+            bookingService.runTimedJobs(LocalDate.now(LeadService.INDIA), java.time.OffsetDateTime.now(), false);
         }
     }
 

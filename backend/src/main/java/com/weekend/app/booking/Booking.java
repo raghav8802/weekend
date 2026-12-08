@@ -31,14 +31,63 @@ public record Booking(
         OffsetDateTime createdAt,
         OffsetDateTime confirmedAt,
         OffsetDateTime cancelledAt,
-        OffsetDateTime payoutPaidAt) {
+        OffsetDateTime payoutPaidAt,
+        OffsetDateTime requestExpiresAt,
+        String guestNote,
+        int deposit,
+        String depositStatus,
+        int depositKept,
+        String depositClaim,
+        String payPlan,
+        int advanceAmount,
+        LocalDate balanceDueOn,
+        OffsetDateTime balancePaidAt,
+        int amountPaid) {
 
     public enum Slot {
         DAY_USE, NIGHT
     }
 
     public enum Status {
+        /** Waiting for the host to accept (request-to-book listings). */
+        REQUESTED,
+        /** The host said no, or didn't answer in time. */
+        DECLINED,
         PENDING_PAYMENT, CONFIRMED, CANCELLED
+    }
+
+    /** Rent and add-ons: the money for the stay itself. */
+    public int stayAmount() {
+        return rent + addonsTotal;
+    }
+
+    public boolean partPayment() {
+        return "PART".equals(payPlan);
+    }
+
+    /** What the guest still owes before the stay (part payment only). */
+    public int balanceDue() {
+        return partPayment() && balancePaidAt == null ? total - advanceAmount : 0;
+    }
+
+    /** Deposit money we are holding right now. */
+    public int depositHeld() {
+        return "HELD".equals(depositStatus) || "CLAIMED".equals(depositStatus) ? deposit : 0;
+    }
+
+    /** The deposit was paid (whatever happened to it since). */
+    public int depositPaid() {
+        return "NONE".equals(depositStatus) ? 0 : deposit;
+    }
+
+    /** Of what the guest paid, the part that was for the stay (not the fee, not the deposit). */
+    public int stayPaid() {
+        return Math.max(0, amountPaid - fee - feeGst - depositPaid());
+    }
+
+    /** Everything we still hold for this booking: all paid, less any deposit already returned or passed on. */
+    public int refundable() {
+        return amountPaid - depositPaid() + depositHeld();
     }
 
     /** The day after the stay: day-use and one night both end the next day. */

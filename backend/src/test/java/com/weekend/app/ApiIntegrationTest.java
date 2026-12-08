@@ -32,7 +32,6 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
         "app.admin.password=secret",
         "app.leads.max-per-hour-per-ip=5",
         "app.brand-name=Weekend",
-        "app.demo.seed=false",
         "app.demo.otp-on-screen=true",
         "app.demo.payments=true",
         "app.pricing.free-contacts-per-month=3",

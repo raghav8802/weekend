@@ -7,7 +7,9 @@ import { useSite } from '../site'
 import { inr, prettyDate, prettyDateTime, slotLabel } from '../format'
 
 const statusLabel: Record<Booking['status'], string> = {
-  PENDING_PAYMENT: 'Payment not finished',
+  REQUESTED: 'Waiting for the host',
+  DECLINED: 'Not accepted',
+  PENDING_PAYMENT: 'Waiting for payment',
   CONFIRMED: 'Confirmed',
   CANCELLED: 'Cancelled',
 }
@@ -56,10 +58,25 @@ export function BookingPage() {
     }
   }
 
+  async function withdraw() {
+    if (!window.confirm(b.status === 'REQUESTED' ? 'Withdraw this request?' : 'Drop this booking? Nothing has been paid.')) return
+    try {
+      setBooking(await cancelBooking(b.reference))
+      setNotice('Done. Nothing was charged.')
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : 'Could not withdraw')
+    }
+  }
+
   async function retry() {
     try {
       const started = await retryBookingPayment(b.reference)
-      if (await pay({ paymentReference: started.paymentReference, amount: started.amount, description: b.propertyName })) load()
+      if (!started.paymentReference) return
+      const what = b.pendingPayment === 'balance' ? `Balance for ${b.propertyName}` : b.propertyName
+      if (await pay({ paymentReference: started.paymentReference, amount: started.amount, description: what })) {
+        load()
+        setNotice(b.pendingPayment === 'balance' ? 'Balance paid. You’re all set.' : null)
+      }
     } catch (e) {
       setNotice(e instanceof Error ? e.message : 'Could not start the payment')
     }
@@ -79,7 +96,18 @@ export function BookingPage() {
           </div>
         </div>
       )}
-      {!params.get('new') && <h1>Booking {b.reference}</h1>}
+      {params.get('new') && b.status === 'REQUESTED' && (
+        <div className="success-hero">
+          <span className="success-icon"><Icon name="chat" size={28} /></span>
+          <div>
+            <h1>Request sent</h1>
+            <p className="muted">
+              We’ve sent your request to {b.hostFirstName}. They have until {b.requestExpiresAt ? prettyDateTime(b.requestExpiresAt) : 'tomorrow'} to reply, and we’ll message you on WhatsApp either way. Nothing is charged until they accept.
+            </p>
+          </div>
+        </div>
+      )}
+      {!(params.get('new') && (b.status === 'CONFIRMED' || b.status === 'REQUESTED')) && <h1>Booking {b.reference}</h1>}
       {notice && <p className="alert alert-ok">{notice}</p>}
 
       <div className="book-grid">
@@ -139,11 +167,59 @@ export function BookingPage() {
             </section>
           )}
 
+          {b.status === 'REQUESTED' && (
+            <section className="panel">
+              <h2>Waiting for {b.hostFirstName}</h2>
+              <p className="muted">
+                The host replies by {b.requestExpiresAt ? prettyDateTime(b.requestExpiresAt) : 'tomorrow'}. If they don’t, the request closes by itself and nothing is charged.
+              </p>
+              <button type="button" className="btn btn-outline" onClick={withdraw}>Withdraw request</button>
+            </section>
+          )}
+
+          {b.status === 'DECLINED' && (
+            <section className="panel">
+              <h2>Not accepted</h2>
+              <p>{b.cancelReason ?? 'The host couldn’t take this booking.'} Nothing was charged.</p>
+              <Link to="/" className="btn btn-brand">Find another farmhouse</Link>
+            </section>
+          )}
+
           {b.status === 'PENDING_PAYMENT' && (
             <section className="panel">
               <h2>Finish paying</h2>
-              <p className="muted">Your dates aren’t held until the payment goes through.</p>
-              <button type="button" className="btn btn-brand" onClick={retry}>Pay {inr(b.total ?? 0)}</button>
+              <p className="muted">
+                Your dates aren’t held until the payment goes through. Pay soon: if someone else pays for these dates first, they get them.
+              </p>
+              <div className="row">
+                <button type="button" className="btn btn-brand" onClick={retry}>
+                  Pay {inr(b.payPlan === 'PART' ? (b.total ?? 0) - b.balanceDue : b.total ?? 0)}
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={withdraw}>Drop it</button>
+              </div>
+            </section>
+          )}
+
+          {b.pendingPayment === 'balance' && b.balanceDueOn && (
+            <section className="panel panel-warn">
+              <h2>Balance due by {prettyDate(b.balanceDueOn)}</h2>
+              <p className="muted">
+                Pay the rest of your booking{b.deposit > 0 ? ', including the refundable deposit,' : ''} by {prettyDate(b.balanceDueOn)}. If it isn’t paid in time, the booking is cancelled under the cancellation policy.
+              </p>
+              <button type="button" className="btn btn-brand" onClick={retry}>Pay {inr(b.balanceDue)}</button>
+            </section>
+          )}
+
+          {b.deposit > 0 && b.status === 'CONFIRMED' && (
+            <section className="panel">
+              <h2>Security deposit</h2>
+              <p className="muted">
+                {b.depositStatus === 'NONE' && `${inr(b.deposit)}, paid with your balance.`}
+                {b.depositStatus === 'HELD' && `We hold ${inr(b.deposit)} and return it 2 days after your stay, unless the host reports damage.`}
+                {b.depositStatus === 'CLAIMED' && `The host reported damage (${b.depositClaim ?? 'details with our team'}). Our team will contact you before deciding.`}
+                {b.depositStatus === 'RETURNED' && `${inr(b.deposit)} returned to your original payment method.`}
+                {b.depositStatus === 'KEPT' && `${inr(b.depositKept)} passed to the host for damage; ${inr(b.deposit - b.depositKept)} returned to you.`}
+              </p>
             </section>
           )}
 
@@ -180,7 +256,10 @@ export function BookingPage() {
             ))}
             {b.fee != null && <div><dt>Protection fee</dt><dd>{inr(b.fee)}</dd></div>}
             {b.feeGst != null && <div><dt>GST on fee</dt><dd>{inr(b.feeGst)}</dd></div>}
-            <div className="total"><dt>{b.status === 'PENDING_PAYMENT' ? 'To pay' : 'Paid'}</dt><dd>{inr(b.total ?? 0)}</dd></div>
+            {b.deposit > 0 && <div><dt>Security deposit (refundable)</dt><dd>{inr(b.deposit)}</dd></div>}
+            <div className="total"><dt>Total</dt><dd>{inr(b.total ?? 0)}</dd></div>
+            {b.amountPaid > 0 && <div><dt>Paid</dt><dd>{inr(b.amountPaid)}</dd></div>}
+            {b.balanceDue > 0 && b.status === 'CONFIRMED' && <div className="due-now"><dt>Still to pay</dt><dd>{inr(b.balanceDue)}</dd></div>}
             {b.refundAmount > 0 && <div className="refund"><dt>Refunded</dt><dd>−{inr(b.refundAmount)}</dd></div>}
           </dl>
           <p className="muted small">Booked {prettyDateTime(b.createdAt)}</p>

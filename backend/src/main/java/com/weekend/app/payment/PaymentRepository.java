@@ -71,6 +71,15 @@ public class PaymentRepository {
                 .param("t", before).param("n", limit).query(MAPPER).list();
     }
 
+    /** Every payment that took money for this booking (advance and balance), newest first. */
+    public List<Payment> paidForBooking(UUID bookingId) {
+        return jdbc.sql("""
+                SELECT * FROM payments WHERE booking_id = :id AND status IN ('PAID', 'PARTLY_REFUNDED')
+                ORDER BY paid_at DESC
+                """)
+                .param("id", bookingId).query(MAPPER).list();
+    }
+
     public Optional<Payment> findPaidForBooking(UUID bookingId) {
         return jdbc.sql("""
                 SELECT * FROM payments WHERE booking_id = :id AND status IN ('PAID', 'PARTLY_REFUNDED', 'REFUNDED')

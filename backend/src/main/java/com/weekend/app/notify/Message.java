@@ -32,6 +32,12 @@ public enum Message {
     BOOKING_REQUEST_HOST,
     /** {{1}} guest name, {{2}} farmhouse, {{3}} dates, {{4}} accept-by time. */
     BOOKING_REQUESTED_GUEST,
+    /** {{1}} guest name, {{2}} farmhouse, {{3}} dates, {{4}} amount to pay, {{5}} pay-by time, {{6}} link. */
+    BOOKING_APPROVED_GUEST,
+    /** {{1}} guest name, {{2}} farmhouse, {{3}} dates, {{4}} reason, {{5}} link to search. */
+    BOOKING_DECLINED_GUEST,
+    /** {{1}} host name, {{2}} reference, {{3}} farmhouse, {{4}} amount claimed, {{5}} reason. Team only. */
+    DEPOSIT_CLAIM_TEAM,
     /** {{1}} guest name, {{2}} farmhouse, {{3}} link to review. */
     REVIEW_REQUEST_GUEST,
     /** {{1}} guest name, {{2}} amount, {{3}} reference. */

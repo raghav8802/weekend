@@ -33,7 +33,6 @@ import org.springframework.test.context.DynamicPropertySource;
         "spring.datasource.url=${TEST_DB_URL:jdbc:postgresql://localhost:5432/weekend_test}",
         "app.admin.username=admin",
         "app.admin.password=secret",
-        "app.demo.seed=false",
         "app.demo.otp-on-screen=true",
         "app.demo.payments=false",
         "app.jobs.enabled=false",

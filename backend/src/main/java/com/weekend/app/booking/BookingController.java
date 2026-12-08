@@ -58,7 +58,7 @@ public class BookingController {
 
     @PostMapping("/api/bookings/{reference}/pay")
     public Started pay(@PathVariable String reference, HttpServletRequest http) {
-        return service.retryPayment(reference, auth.require(http));
+        return service.pay(reference, auth.require(http));
     }
 
     @PostMapping("/api/bookings/{reference}/cancel")

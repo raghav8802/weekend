@@ -155,9 +155,23 @@ public class PaymentService {
         }
     }
 
+    /** Refunds an amount spread over a booking's payments (advance and balance), newest first. */
+    public void refundBooking(UUID bookingId, int amount) {
+        int left = amount;
+        for (Payment p : payments.paidForBooking(bookingId)) {
+            if (left <= 0) {
+                break;
+            }
+            int part = Math.min(left, p.amount() - p.refunded());
+            refund(p, part);
+            left -= part;
+        }
+    }
+
     private static String describe(Payment p) {
         return switch (p.purpose()) {
-            case BOOKING -> "Protected booking";
+            case BOOKING -> "ADVANCE".equals(p.detail()) ? "Booking advance"
+                    : "BALANCE".equals(p.detail()) ? "Booking balance" : "Protected booking";
             case CONTACT_PACK -> "10 more host contacts";
             case PLANNER_PASS -> "Planner pass: unlimited contacts for 30 days";
             case SUBSCRIPTION -> "YEARLY".equals(p.detail()) ? "Yearly listing plan" : "Monthly listing plan";

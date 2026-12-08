@@ -8,7 +8,10 @@ import {
   buyHostPlan,
   deleteAddon,
   getHostView,
+  hostAcceptBooking,
   hostCancelBooking,
+  hostClaimDeposit,
+  hostDeclineBooking,
   hostDeleteSpecialPrice,
   hostSaveSpecialPrice,
   hostSpecialPrices,
@@ -59,6 +62,7 @@ export function HostPage() {
   const { property, summary, leads, blocks, plan, earnings, bookings, addons } = view
   const today = todayInIndia()
   const upcoming = bookings.filter((b) => b.status === 'CONFIRMED' && b.startDate >= today)
+  const requests = bookings.filter((b) => b.status === 'REQUESTED')
   const daysLeft = plan.planUntil ? Math.round((Date.parse(plan.planUntil) - Date.parse(today)) / 864e5) : null
 
   async function outcome(lead: Lead, status: 'BOOKED' | 'NOT_BOOKED') {
@@ -85,6 +89,31 @@ export function HostPage() {
       }
     } catch (e) {
       setNotice(e instanceof Error ? e.message : 'Could not start the payment')
+    }
+  }
+
+  async function act(b: Booking, kind: BookingAction) {
+    if (kind === 'cancel') return cancel(b)
+    try {
+      if (kind === 'accept') {
+        await hostAcceptBooking(token, b.reference)
+        setNotice(`Accepted. We’ve asked ${b.guestName} to pay; the booking is confirmed once they do.`)
+      } else if (kind === 'decline') {
+        const reason = window.prompt(`Decline ${b.guestName}’s request? Tell them why (optional):`, 'Not available on these dates')
+        if (reason === null) return
+        await hostDeclineBooking(token, b.reference, reason)
+        setNotice(`Declined. We’ve told ${b.guestName}.`)
+      } else {
+        const amount = Number(window.prompt(`How much of the ${inr(b.deposit)} deposit do you claim for damage?`, String(b.deposit)))
+        if (!amount) return
+        const reason = window.prompt('What was damaged? Send photos to our team on WhatsApp too.')
+        if (!reason) return
+        await hostClaimDeposit(token, b.reference, amount, reason)
+        setNotice('Claim sent. Our team will check with the guest and decide within 3 working days.')
+      }
+      load()
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : 'Could not save')
     }
   }
 
@@ -150,6 +179,13 @@ export function HostPage() {
 
       {tab === 'overview' && (
         <>
+          {requests.length > 0 && (
+            <section className="panel panel-warn">
+              <h2>Booking requests waiting for you ({requests.length})</h2>
+              <p className="muted small">Reply within 24 hours, or the request closes by itself. The guest pays once you accept.</p>
+              <BookingTable rows={requests} onAction={act} />
+            </section>
+          )}
           <div className="stats">
             <div><strong>{summary.lastThirtyDays}</strong><span>enquiries in the last 30 days</span></div>
             <div><strong>{earnings.upcoming}</strong><span>upcoming paid bookings</span></div>
@@ -158,7 +194,7 @@ export function HostPage() {
           </div>
           <section className="panel">
             <h2>Upcoming bookings</h2>
-            {upcoming.length === 0 ? <p className="muted">No upcoming paid bookings.</p> : <BookingTable rows={upcoming} onCancel={cancel} />}
+            {upcoming.length === 0 ? <p className="muted">No upcoming paid bookings.</p> : <BookingTable rows={upcoming} onAction={act} />}
           </section>
           <section className="panel">
             <h2>Latest enquiries</h2>
@@ -169,11 +205,11 @@ export function HostPage() {
 
       {tab === 'bookings' && (
         <section className="panel">
-          <h2>Paid bookings</h2>
+          <h2>Bookings</h2>
           <p className="muted small">
             Guests paid on the site. You get the rent and add-ons, minus {plan.addonCommissionPercent}% of add-ons, after the stay.
           </p>
-          {bookings.length === 0 ? <p className="muted">No paid bookings yet.</p> : <BookingTable rows={bookings} onCancel={cancel} />}
+          {bookings.length === 0 ? <p className="muted">No paid bookings yet.</p> : <BookingTable rows={bookings} onAction={act} />}
         </section>
       )}
 
@@ -317,7 +353,9 @@ export function HostPage() {
   )
 }
 
-function BookingTable({ rows, onCancel }: { rows: Booking[]; onCancel: (b: Booking) => void }) {
+type BookingAction = 'accept' | 'decline' | 'cancel' | 'claim'
+
+function BookingTable({ rows, onAction }: { rows: Booking[]; onAction: (b: Booking, kind: BookingAction) => void }) {
   const today = todayInIndia()
   return (
     <div className="table-wrap">
@@ -337,15 +375,30 @@ function BookingTable({ rows, onCancel }: { rows: Booking[]; onCancel: (b: Booki
                 {slotLabel[b.slotType]} · {b.guests} guests
                 <div className="muted small">{prettyDate(b.startDate)}{b.slotType === 'NIGHT' ? ` – ${prettyDate(b.endDate)}` : ''}</div>
                 {b.addons.length > 0 && <div className="muted small">+ {b.addons.map((a) => a.name).join(', ')}</div>}
+                {b.guestNote && <div className="small note">“{b.guestNote}”</div>}
               </td>
               <td>
                 <strong>{inr(b.payoutAmount)}</strong>
-                <div className="muted small">{b.payoutStatus === 'PAID' ? 'paid' : b.payoutStatus === 'PENDING' ? 'after the stay' : '—'}</div>
+                <div className="muted small">{b.payoutStatus === 'PAID' ? 'paid' : b.payoutStatus === 'PENDING' ? 'after the stay' : b.status === 'REQUESTED' ? 'if accepted and paid' : '—'}</div>
+                {b.deposit > 0 && b.depositStatus !== 'NONE' && (
+                  <div className="muted small">deposit {b.depositStatus.toLowerCase()}{b.depositKept > 0 ? ` · ${inr(b.depositKept)}` : ''}</div>
+                )}
               </td>
               <td>
-                {b.status === 'CONFIRMED' && b.startDate > today && (
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => onCancel(b)}>Cancel</button>
-                )}
+                <div className="row">
+                  {b.status === 'REQUESTED' && (
+                    <>
+                      <button type="button" className="btn btn-sm btn-brand" onClick={() => onAction(b, 'accept')}>Accept</button>
+                      <button type="button" className="btn btn-sm btn-ghost" onClick={() => onAction(b, 'decline')}>Decline</button>
+                    </>
+                  )}
+                  {b.status === 'CONFIRMED' && b.startDate > today && (
+                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => onAction(b, 'cancel')}>Cancel</button>
+                  )}
+                  {b.canClaimDeposit && (
+                    <button type="button" className="btn btn-sm btn-outline" onClick={() => onAction(b, 'claim')}>Report damage</button>
+                  )}
+                </div>
               </td>
             </tr>
           ))}
@@ -357,7 +410,9 @@ function BookingTable({ rows, onCancel }: { rows: Booking[]; onCancel: (b: Booki
 
 export function StatusBadge({ b }: { b: Booking }) {
   if (b.status === 'CANCELLED') return <span className="badge badge-muted">cancelled by {b.cancelledBy?.toLowerCase()}</span>
-  if (b.status === 'PENDING_PAYMENT') return <span className="badge badge-warn">not paid</span>
+  if (b.status === 'PENDING_PAYMENT') return <span className="badge badge-warn">awaiting payment</span>
+  if (b.status === 'REQUESTED') return <span className="badge badge-warn">request</span>
+  if (b.status === 'DECLINED') return <span className="badge badge-muted">declined</span>
   return b.endDate <= todayInIndia() ? <span className="badge badge-muted">completed</span> : <span className="badge">confirmed</span>
 }
 

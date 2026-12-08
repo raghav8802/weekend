@@ -259,6 +259,23 @@ public class HostController {
 
     // ---------- Protected bookings ----------
 
+    @PostMapping("/bookings/{reference}/accept")
+    public BookingView acceptRequest(@PathVariable String token, @PathVariable String reference) {
+        return bookings.accept(reference, host(token));
+    }
+
+    @PostMapping("/bookings/{reference}/decline")
+    public BookingView declineRequest(@PathVariable String token, @PathVariable String reference,
+                                      @Valid @RequestBody(required = false) CancelRequest req) {
+        return bookings.decline(reference, host(token), req == null ? null : req.reason());
+    }
+
+    @PostMapping("/bookings/{reference}/deposit-claim")
+    public BookingView claimDeposit(@PathVariable String token, @PathVariable String reference,
+                                    @Valid @RequestBody com.weekend.app.booking.BookingService.DepositClaim claim) {
+        return bookings.claimDeposit(reference, host(token), claim);
+    }
+
     @PostMapping("/bookings/{reference}/cancel")
     public BookingView cancelBooking(@PathVariable String token, @PathVariable String reference,
                                      @Valid @RequestBody(required = false) CancelRequest req) {

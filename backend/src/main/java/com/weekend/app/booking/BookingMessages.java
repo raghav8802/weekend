@@ -62,6 +62,53 @@ public class BookingMessages {
                 String.valueOf(b.guests()));
     }
 
+    private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("EEE d MMM, h:mm a", Locale.ENGLISH);
+
+    private static String when(java.time.OffsetDateTime t) {
+        return WHEN.format(t.atZoneSameInstant(com.weekend.app.lead.LeadService.INDIA));
+    }
+
+    public void requested(Booking b, Property p) {
+        String key = "booking-request:" + b.reference();
+        notifier.send(Message.BOOKING_REQUEST_HOST, p.hostPhone(), key + ":host", p.demo(),
+                p.hostFirstName(), p.name(), dates(b), String.valueOf(b.guests()),
+                inr(b.stayAmount() - b.addonCommission()), when(b.requestExpiresAt()), notifier.link("/host"));
+        notifier.send(Message.BOOKING_REQUESTED_GUEST, b.guestPhone(), key + ":guest", false,
+                first(b.guestName()), p.name(), dates(b), when(b.requestExpiresAt()));
+    }
+
+    public void approved(Booking b, Property p, java.time.OffsetDateTime payBy, int amount) {
+        notifier.send(Message.BOOKING_APPROVED_GUEST, b.guestPhone(), "booking-approved:" + b.reference(), false,
+                first(b.guestName()), p.name(), dates(b), inr(amount), when(payBy),
+                notifier.link("/bookings/" + b.reference()));
+    }
+
+    public void declined(Booking b, Property p, String reason) {
+        notifier.send(Message.BOOKING_DECLINED_GUEST, b.guestPhone(), "booking-declined:" + b.reference(), false,
+                first(b.guestName()), p.name(), dates(b), reason, notifier.link("/"));
+    }
+
+    public void balanceDue(Booking b, Property p, String when) {
+        notifier.send(Message.BALANCE_DUE_GUEST, b.guestPhone(), "balance-due:" + b.reference() + ":" + when, false,
+                first(b.guestName()), inr(b.balanceDue()), p.name(), DAY.format(b.balanceDueOn()),
+                notifier.link("/bookings/" + b.reference()));
+    }
+
+    public void depositReturned(Booking b, int amount) {
+        notifier.send(Message.DEPOSIT_RETURNED_GUEST, b.guestPhone(), "deposit-returned:" + b.reference(), false,
+                first(b.guestName()), inr(amount), b.reference());
+    }
+
+    public void depositClaimed(Booking b, Property p, int amount, String reason) {
+        notifier.team(Message.DEPOSIT_CLAIM_TEAM, "deposit-claim:" + b.reference(), p.hostFirstName(), b.reference(),
+                p.name(), inr(amount), reason);
+    }
+
+    public void reviewRequest(Booking b, Property p) {
+        notifier.send(Message.REVIEW_REQUEST_GUEST, b.guestPhone(), "review-request:" + b.reference(), false,
+                first(b.guestName()), p.name(), notifier.link("/bookings/" + b.reference() + "#review"));
+    }
+
     public static String dates(Booking b) {
         if (b.slotType() == Booking.Slot.DAY_USE) {
             return DAY.format(b.startDate()) + " (day-use)";

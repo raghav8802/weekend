@@ -31,6 +31,6 @@ public record AppProperties(String brandName, Admin admin, Leads leads, Pricing 
      * Demo switches. seed: add sample farmhouses on start. otpOnScreen: show the login code on screen
      * instead of sending an SMS. payments: use the test checkout instead of a real payment gateway.
      */
-    public record Demo(boolean seed, boolean otpOnScreen, boolean payments) {
+    public record Demo(boolean otpOnScreen, boolean payments) {
     }
 }
